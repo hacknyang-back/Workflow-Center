@@ -1,0 +1,32 @@
+// 칸에 붙인 파일. 이 컴퓨터의 브라우저 저장소(IndexedDB)에 두고, 쓸 수 없는 곳에서는 창을 닫을 때까지만 기억한다.
+import { uid, MAX, mimeOf } from './model.js';
+const mem = new Map(); let opening = null;
+function db() {
+  return (opening ||= new Promise((res) => {
+    try { const r = indexedDB.open('hnflow', 1); r.onupgradeneeded = () => r.result.createObjectStore('files'); r.onsuccess = () => res(r.result); r.onerror = () => res(null); r.onblocked = () => res(null); } catch { res(null); }
+  }));
+}
+const wrap = (r) => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+export const useFiles = (map) => { for (const [k, v] of map) mem.set(k, v); }; // 내보낸 파일 안에 든 것
+export async function getFile(id) {
+  if (mem.has(id)) return mem.get(id);
+  const d = await db(); if (!d) return null; const v = await wrap(d.transaction('files').objectStore('files').get(id)).catch(() => null); return v instanceof Blob ? v : null;
+}
+export async function putFile(blob) {
+  const id = uid('f'), d = await db(); if (!d) { mem.set(id, blob); return id; }
+  await wrap(d.transaction('files', 'readwrite').objectStore('files').put(blob, id)); return id;
+}
+// 어느 흐름에서도 쓰지 않는 파일을 치운다. 지운 것을 되돌릴 수 있도록 프로그램을 켤 때만 한다.
+export async function sweep(keep) { const d = await db(); if (!d) return; const st = d.transaction('files', 'readwrite').objectStore('files'); for (const k of await wrap(st.getAllKeys())) if (!keep.has(k)) st.delete(k); }
+export const fileIds = (doc) => doc.nodes.flatMap((n) => n.blocks.filter((b) => b.type === 'file').map((b) => b.file));
+
+export async function toBase64(blob) { const a = new Uint8Array(await blob.arrayBuffer()), out = []; for (let i = 0; i < a.length; i += 24573) out.push(btoa(String.fromCharCode(...a.subarray(i, i + 24573)))); return out.join(''); }
+// 받은 파일 안의 첨부를 푼다. 종류는 파일이 주장하는 것이 아니라 이름의 확장자로 정한다.
+export function fromBase64(raw, doc) {
+  const out = new Map(); let total = 0;
+  for (const n of doc.nodes) for (const b of n.blocks) {
+    if (b.type !== 'file' || out.has(b.file) || !raw || !Object.hasOwn(raw, b.file) || typeof raw[b.file] !== 'string' || raw[b.file].length > MAX.file * 1.4) continue;
+    try { const t = atob(raw[b.file]), a = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) a[i] = t.charCodeAt(i); total += a.length; if (total > MAX.files) break; b.size = a.length; out.set(b.file, new Blob([a], { type: mimeOf(b.name) })); } catch { /* 깨진 첨부는 뺀다 */ }
+  }
+  return out;
+}

@@ -1,0 +1,67 @@
+; 관리자 권한 없이 쓰는 사람 자리에만 설치한다
+Unicode true
+!include "MUI2.nsh"
+!include "gen\brand.nsh"
+!define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\HackNyang.hnflow"
+Name "${TITLE}"
+OutFile "..\dist\${NAME}-Setup.exe"
+InstallDir "$LOCALAPPDATA\Programs\HackNyang\hnflow"
+RequestExecutionLevel user
+SetCompressor /SOLID lzma
+ManifestDPIAware true
+!define MUI_ICON "icon\app.ico"
+!define MUI_UNICON "icon\app.ico"
+!define MUI_FINISHPAGE_RUN "$INSTDIR\${NAME}.exe"
+!insertmacro MUI_PAGE_INSTFILES
+!insertmacro MUI_PAGE_FINISH
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+!insertmacro MUI_LANGUAGE "Korean"
+!insertmacro MUI_LANGUAGE "English"
+VIProductVersion "${VERSION}.0"
+VIAddVersionKey "ProductName" "${TITLE}"
+VIAddVersionKey "CompanyName" "HackNyang"
+VIAddVersionKey "FileDescription" "${TITLE} 설치"
+VIAddVersionKey "FileVersion" "${VERSION}"
+VIAddVersionKey "LegalCopyright" "HackNyang"
+
+Section
+  SetOutPath "$INSTDIR"
+  ; 시험판 0.1.0 의 자취를 치운다
+  Delete "$INSTDIR\HackNyang-WFC-Guide.exe"
+  Delete "$SMPROGRAMS\HackNyang WFC 가이드.lnk"
+  Delete "$DESKTOP\HackNyang WFC 가이드.lnk"
+  File "..\dist\${NAME}.exe"
+  File /oname=THIRD-PARTY.txt "..\THIRD-PARTY.txt"
+  WriteUninstaller "$INSTDIR\uninstall.exe"
+  CreateShortcut "$SMPROGRAMS\${TITLE}.lnk" "$INSTDIR\${NAME}.exe"
+  CreateShortcut "$DESKTOP\${TITLE}.lnk" "$INSTDIR\${NAME}.exe"
+  ; .hnflow 를 두 번 누르면 열린다
+  WriteRegStr HKCU "Software\Classes\.hnflow" "" "HackNyang.hnflow"
+  WriteRegStr HKCU "Software\Classes\HackNyang.hnflow" "" "업무 흐름도"
+  WriteRegStr HKCU "Software\Classes\HackNyang.hnflow\DefaultIcon" "" "$INSTDIR\${NAME}.exe,0"
+  WriteRegStr HKCU "Software\Classes\HackNyang.hnflow\shell\open\command" "" '"$INSTDIR\${NAME}.exe" "%1"'
+  WriteRegStr HKCU "${KEY}" "DisplayName" "${TITLE}"
+  WriteRegStr HKCU "${KEY}" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKCU "${KEY}" "Publisher" "HackNyang"
+  WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\${NAME}.exe"
+  WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
+  WriteRegDWORD HKCU "${KEY}" "NoModify" 1
+  WriteRegDWORD HKCU "${KEY}" "NoRepair" 1
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+SectionEnd
+
+; 만든 흐름(%LocalAppData%\HackNyang\hnflow)는 지우지 않는다. 다시 설치하면 그대로 나온다.
+Section "Uninstall"
+  Delete "$INSTDIR\${NAME}.exe"
+  Delete "$INSTDIR\THIRD-PARTY.txt"
+  Delete "$INSTDIR\uninstall.exe"
+  RMDir "$INSTDIR"
+  Delete "$SMPROGRAMS\${TITLE}.lnk"
+  Delete "$DESKTOP\${TITLE}.lnk"
+  DeleteRegKey HKCU "Software\Classes\HackNyang.hnflow"
+  ReadRegStr $0 HKCU "Software\Classes\.hnflow" ""
+  StrCmp $0 "HackNyang.hnflow" 0 +2
+  DeleteRegKey HKCU "Software\Classes\.hnflow"
+  DeleteRegKey HKCU "${KEY}"
+SectionEnd

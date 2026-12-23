@@ -1,0 +1,10 @@
+// 프로그램이 스스로 적은 보고서를 본다: node tests/windows/check.mjs 폴더 내려받기폴더
+import assert from 'node:assert/strict'; import { readFileSync, readdirSync, statSync } from 'node:fs'; import { join } from 'node:path';
+import { readFile } from '../../src/share.js';
+const [dir, downloads] = process.argv.slice(2), json = (n) => JSON.parse(readFileSync(join(dir, n), 'utf8')), big = 9.5 * 1048576;
+const home = json('home.json'), file = json('file.json'); console.log(home, file);
+assert.ok(home.webview2, 'WebView2 창으로 떴다'); assert.equal(home.examples, 6); assert.ok(home.store && home.fonts); assert.deepEqual(home.errors, []);
+assert.ok(file.board >= 10, '두 번 눌러 연 파일이 떴다'); assert.equal(file.stored, 1); assert.deepEqual(file.blobs, [big, big]); assert.deepEqual(file.errors, []); assert.ok(file.html && file.png);
+const saved = readFile(readFileSync(join(dir, 'file-saved.html'), 'utf8')); assert.equal(saved.doc.title, '큰 파일이 붙은 흐름'); assert.deepEqual([...saved.files.values()].map((b) => b.size), [big, big], '붙은 파일이 그대로 저장됐다');
+const png = readdirSync(downloads).filter((n) => n.endsWith('.png')); assert.equal(png.length, 1, '그림이 내려받기 폴더에 있다'); assert.ok(statSync(join(downloads, png[0])).size > 20000);
+console.log('Windows 확인 통과');
