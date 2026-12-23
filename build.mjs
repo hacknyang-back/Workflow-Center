@@ -2,6 +2,7 @@
 import { build } from 'esbuild';
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 const b64 = (p) => readFileSync(new URL(p, import.meta.url)).toString('base64');
@@ -13,7 +14,7 @@ const icon = 'data:image/svg+xml,' + encodeURIComponent(read('./assets/icon.svg'
 const notice = `<!-- 글꼴: Pretendard(Copyright 2021 Kil Hyung-jin)에서 필요한 글자만 뽑아 이름을 바꾼 것. SIL Open Font License 1.1, https://scripts.sil.org/OFL -->`;
 
 async function js(entry) {
-  const r = await build({ entryPoints: [new URL(entry, import.meta.url).pathname], bundle: true, minify: true, format: 'iife', target: ['chrome109', 'firefox115', 'safari16'], charset: 'utf8', write: false, legalComments: 'none', define: { __BRAND__: JSON.stringify(brand) } });
+  const r = await build({ entryPoints: [fileURLToPath(new URL(entry, import.meta.url))], bundle: true, minify: true, format: 'iife', target: ['chrome109', 'firefox115', 'safari16'], charset: 'utf8', write: false, legalComments: 'none', define: { __BRAND__: JSON.stringify(brand) } });
   // 스크립트 안의 글자가 태그를 닫지 못하게 한다
   return r.outputFiles[0].text.trim().replace(/<\/(script)/gi, '<\\/$1').replace(/<!--/g, '<\\!--');
 }
