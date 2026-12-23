@@ -12,7 +12,8 @@ export class Reader {
     this.tocBtn = btn('차례', { class: 'toc-btn', 'aria-expanded': 'false', onclick: () => this.openToc(!this.el.classList.contains('toc-on')) }, 'tasks');
     this.el = h('div.reader', null, this.toc, h('div.mid', null, this.stage, this.bar), this.pane); root.append(this.el);
     this.board = new Board(this.stage, { badge: (n) => this.badge(n), on: { tap: (id) => this.go(id), open: (id) => this.go(id), blank: () => this.openToc(false) } });
-    this.stage.append(this.tocBtn, zoomBar(this.board)); this.board.setDoc(doc); this.board.fit(); this.render();
+    this.stage.append(this.tocBtn, zoomBar(this.board)); this.board.topGap = () => (this.tocBtn.offsetHeight ? this.tocBtn.offsetHeight + 4 : 0); // 좁은 화면에서 차례 단추가 첫 칸을 가리지 않게
+    this.board.setDoc(doc); this.board.fit(); this.render();
     this.onKey = (e) => { if (e.target.closest?.('input,textarea,select,dialog') || document.querySelector('dialog[open]') || e.ctrlKey || e.metaKey || e.altKey) return; if (e.key === 'ArrowRight' || e.key === 'PageDown') { e.preventDefault(); this.next(); } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); this.back(); } else if (e.key === 'Escape') { this.stop(); this.leave(); } };
     document.addEventListener('keydown', this.onKey); if (at && this.by.has(at)) this.go(at);
   }

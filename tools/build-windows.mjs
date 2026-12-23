@@ -17,7 +17,7 @@ writeFileSync(gen + 'winres.json', JSON.stringify({
 run('go', ['test', './...']);
 run('go', ['run', 'github.com/tc-hib/go-winres@v0.3.3', 'make', '--in', 'gen/winres.json', '--arch', 'amd64', '--out', 'rsrc']);
 run('go', ['vet', '-unsafeptr=false', '.'], { GOOS: 'windows', GOARCH: 'amd64' });
-run('go', ['build', '-trimpath', '-ldflags', '-s -w -H windowsgui', '-o', `../dist/${name}.exe`, '.'], { GOOS: 'windows', GOARCH: 'amd64', CGO_ENABLED: '0' });
+run('go', ['build', '-trimpath', '-buildvcs=false', '-ldflags', '-s -w -H windowsgui', '-o', `../dist/${name}.exe`, '.'], { GOOS: 'windows', GOARCH: 'amd64', CGO_ENABLED: '0' });
 console.log(`${name}.exe`, (statSync(root + `dist/${name}.exe`).size / 1048576).toFixed(1) + ' MB');
 let nsis = process.env.MAKENSIS || 'makensis';
 if (process.platform === 'win32' && !process.env.MAKENSIS && existsSync('C:/Program Files (x86)/NSIS/makensis.exe')) nsis = 'C:/Program Files (x86)/NSIS/makensis.exe';

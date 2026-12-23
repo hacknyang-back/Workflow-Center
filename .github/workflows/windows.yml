@@ -22,7 +22,7 @@ jobs:
       - name: NSIS 확인
         run: '[ -f "/c/Program Files (x86)/NSIS/makensis.exe" ] || choco install nsis -y --no-progress'
       - run: npm ci && npm test && npm run build
-      - run: node tools/export-examples.mjs && node tools/build-windows.mjs
+      - run: node tools/export-examples.mjs && node tools/build-windows.mjs && go version && sha256sum dist/guide.html dist/*.exe
       - name: 설치하고, 진짜 창에서 열고 저장해 보기
         run: |
           mkdir -p out; O=$(cygpath -w "$PWD/out"); D="$LOCALAPPDATA/HackNyang/hnflow"
