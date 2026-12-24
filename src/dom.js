@@ -88,3 +88,11 @@ export function menuBtn(label, items) {
   wrap.addEventListener('keydown', (e) => { if (!box) return; const all = [...box.querySelectorAll('button')], i = all.indexOf(document.activeElement); if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); shut(true); } else if (e.key === 'ArrowDown') { e.preventDefault(); all[(i + 1) % all.length].focus(); } else if (e.key === 'ArrowUp') { e.preventDefault(); all[(i + all.length - 1) % all.length].focus(); } else if (e.key === 'Tab') shut(); });
   return wrap;
 }
+// 날짜 칸. 키보드로 치는 동안은 한 글자마다 값이 바뀐 것으로 와서(2 만 쳐도 0002년), 다 치고 나가거나 Enter 를 눌렀을 때 알린다. 달력에서 고르면 곧바로 알린다.
+export function dayInput(attrs, set) {
+  let was = attrs.value || '', typing = false; const ok = (v) => !v || /^20\d\d-\d\d-\d\d$/.test(v), done = () => { typing = false; const v = el.value; if (v === was) return; if (!ok(v)) { el.value = was; return; } was = v; set(v); };
+  const el = h('input', { ...attrs, type: 'date', min: '2000-01-01', max: '2099-12-31', onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); done(); } else if (e.key !== 'Tab') typing = true; }, onchange: () => { if (!typing) done(); },
+    oninput: () => { if (el.type !== 'date' && el.value && ok(el.value)) done(); }, // 날짜 칸을 모르는 브라우저에서는 글 칸이 된다
+    onblur: () => { if (typing) setTimeout(done, 250); } }); // 곧바로 다시 그리면, 나가려고 누른 단추가 사라져 눌리지 않는다
+  return el;
+}

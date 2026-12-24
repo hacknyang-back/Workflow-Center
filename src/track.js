@@ -1,5 +1,5 @@
 // 진행 관리판: 사람마다 한 줄. 어디까지 했는지, 늦은 일, 오늘 할 일, 막힌 까닭을 한 표로 본다.
-import { h, put, btn, iconBtn, icon, modal, toast, confirmBox } from './dom.js';
+import { h, put, btn, iconBtn, icon, modal, toast, confirmBox, dayInput } from './dom.js';
 import { rowOf, peopleCsv, tasksCsv } from './table.js';
 import { saveCalendar } from './sendbox.js';
 import { fileName, saveFile, saveError } from './share.js';
@@ -39,7 +39,7 @@ export class Track {
     return h('table.people', null, h('thead', null, h('tr', null, cols.map((c) => h('th', { scope: 'col' }, c)))), h('tbody', null, l.map((r) => {
       const { doc, run, p } = r, name = run.name || t('track.noname'), open = () => this.app.read(doc.id, p.at && doc.nodes.includes(p.at) ? p.at.id : null, run.id), all = p.total > 0 && p.done === p.total;
       return h('tr', { 'data-run': run.id }, h('th', { scope: 'row', 'data-c': cols[0] }, h('button.link', { type: 'button', onclick: open }, name), h('small', null, doc.title)),
-        td(1, '', h('input', { type: 'date', value: run.start, 'aria-label': t('track.startof', { n: name }), onchange: (e) => { const v = e.target.value; if (v && !parseDay(v)) return; this.app.changeRun(doc.id, run, (x) => { x.start = v; }).then(() => this.reload()); } })),
+        td(1, '', dayInput({ value: run.start, 'aria-label': t('track.startof', { n: name }) }, (v) => { this.app.changeRun(doc.id, run, (x) => { x.start = v; }).then(() => this.reload()); })),
         td(2, 'nums', h('div.meter', null, h('span', null, all && icon('check', 15), t('track.done', { a: p.done, b: p.total })), h('i', { style: { '--p': p.pct + '%' } }))),
         td(3, '', all ? h('b.good', null, t('state.done')) : p.at ? p.at.title || t('node.untitled') : h('span.dim', null, t('track.zero'))),
         td(4, '', items(p.lateList, 'late', (n) => t('meter.late', { n }))), td(5, '', items(p.todayList, 'now', (n) => t('meter.today', { n }))),
@@ -49,7 +49,7 @@ export class Track {
   }
   addBox() {
     const flows = this.sets.map((s) => s.doc).sort((a, b) => compare(a.title, b.title)), name = h('input#add-name', { type: 'text', maxlength: 40 }), start = h('input#add-start', { type: 'date', value: dayKey(new Date()) }), flow = h('select#add-flow', null, flows.map((d) => h('option', { value: d.id, selected: d.id === this.flow }, d.title)));
-    const add = async () => { if (!name.value.trim()) return name.focus(); const r = blankRun(name.value.trim()); if (parseDay(start.value)) r.start = start.value; await this.app.changeRun(flow.value, r); d.close(); this.reload(); };
+    const add = async () => { if (!name.value.trim()) return name.focus(); const r = blankRun(name.value.trim()); if (/^20/.test(start.value) && parseDay(start.value)) r.start = start.value; await this.app.changeRun(flow.value, r); d.close(); this.reload(); };
     const f = (el, label) => h('div.f', null, h('label', { for: el.id }, label), el), d = modal(t('track.add'), [f(name, t('run.name')), f(flow, t('track.which')), f(start, t('run.start')), h('p.dim', null, t('track.add.tip'))], [btn(t('cancel'), { class: 'ghost', onclick: () => d.close() }), btn(t('track.add.ok'), { class: 'main', onclick: add })]); name.focus();
   }
   csvBox() {

@@ -1,9 +1,9 @@
 // 흐름을 보고 따라가는 화면. 만드는 사람의 "보기"와 내보낸 파일이 함께 쓴다.
-import { h, put, btn, iconBtn, icon, confirmBox } from './dom.js';
+import { h, put, btn, iconBtn, icon, confirmBox, dayInput } from './dom.js';
 import { Board, zoomBar, calm } from './board.js';
 import { showBlock } from './blocks.js';
 import { foldView, foldMap } from './fold.js';
-import { outs, ins, firstNode, activeNodes, tasksOf, blankRun, partOf, progress, kindName, isVideo, dayKey, parseDay, shortDay } from './model.js';
+import { outs, ins, firstNode, activeNodes, tasksOf, blankRun, partOf, progress, kindName, isVideo, dayKey, shortDay } from './model.js';
 import { t } from './i18n.js';
 import { hasDue } from './sendbox.js';
 import { look, SIZES } from './look.js';
@@ -96,7 +96,7 @@ export class Reader {
     const p = progress(this.top, this.run, dayKey(new Date()), this.subs), list = activeNodes(this.doc, this.part.picks).filter(isStep), top = this.toc.querySelector('ol')?.scrollTop || 0, focus = this.toc.contains(document.activeElement) ? document.activeElement.id : '';
     const steps = list.filter((n) => n.kind === 'step'), seen = steps.filter((n) => this.isDone(n)).length;
     const name = h('input#run-name', { type: 'text', value: this.run.name, maxlength: 40, placeholder: t('run.name'), 'aria-label': t('run.name'), oninput: (e) => { const v = e.target.value; this.run.name = v; clearTimeout(this.later); this.later = setTimeout(() => this.change((r) => { r.name = v; }, { quiet: true, whole: true }), 300); } });
-    const start = h('input#run-start', { type: 'date', value: this.run.start, 'aria-label': t('run.start'), title: t('run.start'), onchange: (e) => { const v = e.target.value; if (v && !parseDay(v)) return; this.change((r) => { r.start = v; }, { whole: true }); this.drawPane(); } });
+    const start = dayInput({ id: 'run-start', value: this.run.start, 'aria-label': t('run.start'), title: t('run.start') }, (v) => { this.change((r) => { r.start = v; }, { whole: true }); this.drawPane(); });
     let k = 0; const pct = p.total ? p.pct : steps.length ? Math.round((seen / steps.length) * 100) : 0;
     put(this.toc, h('div.toc-head', null, h('div.who', null, this.multi && this.runs.length > 1 && h('select', { 'aria-label': t('run.whose'), onchange: (e) => this.pickRun(this.runs[+e.target.value]) }, this.runs.map((r, i) => h('option', { value: String(i), selected: r === this.run }, r.name || (r.start ? t('run.since', { d: r.start }) : t('run.noname', { n: i + 1 }))))), h('div.pair', null, name, start)),
       h('div.meter', null, h('span', null, p.total ? t('meter.tasks', { a: p.total, b: p.done }) : t('meter.steps', { a: steps.length, b: seen }), p.late > 0 && h('b.late', null, ' ' + t('meter.late', { n: p.late })), p.today > 0 && h('b.now', null, ' ' + t('meter.today', { n: p.today }))), h('i', { style: { '--p': pct + '%' } })),

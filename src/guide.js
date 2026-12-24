@@ -1,6 +1,6 @@
 // 안내서: 흐름 하나를 종이에 맞춰 나눈다. 설치 안내서(차례와 쪽 번호), 한 장 요약, 점검표.
-import { h, put, btn, iconBtn, icon, rich } from './dom.js';
-import { activeNodes, outs, tasksOf, flowsOf, isVideo, mimeOf, dueLabel, dueDate, shortDay, parseDay, dayKey, kindName } from './model.js';
+import { h, put, btn, iconBtn, icon, rich, dayInput } from './dom.js';
+import { activeNodes, outs, tasksOf, flowsOf, isVideo, mimeOf, dueLabel, dueDate, shortDay, dayKey, kindName } from './model.js';
 import { getFile } from './files.js';
 import { sizeText } from './blocks.js';
 import { thumb } from './paint.js';
@@ -19,7 +19,7 @@ export class Guide {
     Object.assign(this, { doc, subs, kind, onClose, start: '', label: t('guide.label') }); this.urls = []; this.back0 = document.activeElement; this.title0 = document.title;
     this.tabs = h('div.tabs', { role: 'group', 'aria-label': t('guide.kinds') }); this.sheets = h('div.sheets', { tabindex: '0', 'aria-label': t('guide.preview') }); this.say = h('span.dim', { role: 'status' });
     this.name = h('input', { type: 'text', maxlength: 30, value: this.label, 'aria-label': t('guide.name'), title: t('guide.name'), onchange: () => { this.label = this.name.value.trim(); this.make(); } });
-    this.day = h('input', { type: 'date', 'aria-label': t('guide.start'), title: t('guide.start'), onchange: () => { this.start = parseDay(this.day.value) ? this.day.value : ''; this.make(); } });
+    this.day = dayInput({ 'aria-label': t('guide.start'), title: t('guide.start') }, (v) => { this.start = v; this.make(); });
     this.el = h('div.guide-box', { role: 'dialog', 'aria-modal': 'true', 'aria-label': t('guide') }, h('header.bar.guide-bar', null, h('strong.dt', null, t('guide')), this.tabs, h('label.gf', null, h('span', null, t('guide.name')), this.name), h('label.gf', null, h('span', null, t('guide.start')), this.day), h('div.sp'), this.say, btn(t('guide.print'), { class: 'main', onclick: () => this.print() }, 'print'), iconBtn('x', t('close'), { onclick: () => this.close() })), this.sheets);
     document.body.append(this.el); document.getElementById('app').inert = true; document.body.classList.add('guiding');
     this.onKey = (e) => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) { e.preventDefault(); this.close(); } }; document.addEventListener('keydown', this.onKey);

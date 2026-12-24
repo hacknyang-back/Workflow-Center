@@ -7,16 +7,18 @@ function db() {
   }));
 }
 const wrap = (r) => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+// 요청이 되었어도 자리가 모자라면 끝에서 무를 수 있다. 다 적힌 것을 보고 끝낸다
+const write = (d, v, id) => new Promise((ok, no) => { const x = d.transaction('files', 'readwrite'); x.oncomplete = () => ok(); x.onabort = x.onerror = () => no(x.error); try { x.objectStore('files').put(v, id); } catch (e) { no(e); } });
 export const useFiles = (map) => { for (const [k, v] of map) mem.set(k, v); }; // 내보낸 파일 안에 든 것
 export async function getFile(id) {
   if (mem.has(id)) return mem.get(id);
-  const d = await db(); if (!d) return null; const v = await wrap(d.transaction('files').objectStore('files').get(id)).catch(() => null); return v instanceof Blob ? v : null;
+  const d = await db(); if (!d) return null; const v = await wrap(d.transaction('files').objectStore('files').get(id)).catch(() => null); return v instanceof Blob ? v : v?.data instanceof ArrayBuffer ? new Blob([v.data], { type: String(v.type) }) : null;
 }
 // want: 받은 파일이 쓰던 번호. 비어 있거나 같은 내용이면 그대로 쓰고, 다른 파일이 있으면 새 번호를 준다.
 export async function putFile(blob, want = null) {
   let id = want || uid('f'); if (want) { const old = await getFile(want); if (old) { if (await sameBlob(old, blob)) return want; id = uid('f'); } }
   const d = await db(); if (!d) { mem.set(id, blob); return id; }
-  await wrap(d.transaction('files', 'readwrite').objectStore('files').put(blob, id)); return id;
+  try { await write(d, blob, id); } catch (e) { if (e?.name === 'QuotaExceededError') throw e; await write(d, { type: blob.type, data: await blob.arrayBuffer() }, id); } return id; // 사파리의 비공개 창처럼 파일을 그대로 담지 못하는 곳에서는 바이트로 담는다
 }
 async function sameBlob(a, b) { if (a.size !== b.size) return false; const [x, y] = (await Promise.all([a.arrayBuffer(), b.arrayBuffer()])).map((v) => new Uint8Array(v)); return x.every((v, i) => v === y[i]); }
 // 어느 흐름에서도 쓰지 않는 파일을 치운다. 지운 것을 되돌릴 수 있도록 프로그램을 켤 때만 한다.

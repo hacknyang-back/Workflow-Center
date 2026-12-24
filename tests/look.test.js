@@ -39,3 +39,9 @@ test('밝은 화면과 어두운 화면 모두 글자가 잘 보인다', () => {
   }
   assert.deepEqual(low, []);
 });
+
+test('영어는 하나와 여럿을 가려 쓴다', async () => {
+  const { t, setLang, addWords } = await import('../src/i18n.js'); addWords({ 'x.one': ['{a}단계 가운데 {b}', '{b} of {a} step[s]'], 'x.box': ['칸 {n}개', '{n} box[es] left'] }); setLang('en');
+  assert.equal(t('x.one', { a: 1, b: 0 }), '0 of 1 step'); assert.equal(t('x.one', { a: 2, b: 1 }), '1 of 2 steps'); assert.equal(t('x.box', { n: 1 }), '1 box left'); assert.equal(t('x.box', { n: 0 }), '0 boxes left'); assert.equal(t('count.steps', { n: '1' }), '1 step');
+  setLang('ko'); assert.equal(t('x.box', { n: 1 }), '칸 1개');
+});
