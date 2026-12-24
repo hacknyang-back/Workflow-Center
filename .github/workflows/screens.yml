@@ -3,7 +3,7 @@
 # 켜 두고 재기: Actions 에서 손으로 켤 때 soak 에 분을 적는다(240 이면 네 시간).
 name: screens
 on:
-  push: { branches: [main, check/e2e] }
+  push: { branches: [main] }
   pull_request:
   workflow_dispatch:
     inputs:
