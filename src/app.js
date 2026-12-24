@@ -8,12 +8,15 @@ import { Home } from './home.js';
 import { Reader } from './reader.js';
 import { Editor } from './editor.js';
 import { Present } from './present.js';
+import { Track, readResult } from './track.js';
+import { readRunFile } from './runfile.js';
+import { sendBox, myCalendar } from './sendbox.js';
 import { findBox } from './find.js';
 import { settingsBox } from './settings.js';
 import { EXAMPLES, isExample } from './examples/index.js';
-import { blankDoc, normalize, uid, review, mimeOf, extOf, flowsOf, usesNew } from './model.js';
+import { blankDoc, normalize, uid, review, mimeOf, extOf, flowsOf, usesNew, normalizeRun, PROGRESS } from './model.js';
 import * as store from './store.js';
-import { toHtml, toPlain, packFiles, readFile, fileName, saveFile, saveError, gatherSubs } from './share.js';
+import { toHtml, toPlain, packFiles, readJson, unpack, fileName, saveFile, saveError, gatherSubs } from './share.js';
 import { getFile, putFile, sweep, fileIds } from './files.js';
 import { resolve } from './vars.js';
 import { textToDoc } from './text.js';
@@ -23,6 +26,7 @@ import { printRun } from './print.js';
 addWords(WORDS_APP);
 const root = document.getElementById('app'), OPEN = 60e6;
 const mark = () => { const m = h('span.mark', { 'aria-hidden': 'true' }); m.append(h('i'), h('i'), h('i')); return m; };
+const text = (v) => (typeof v === 'string' ? v.slice(0, 40) : '');
 const plain = (d) => JSON.stringify({ ...toPlain(d), edited: '' });
 
 // 고치는 흐름 하나를 차례대로 저장한다. 그 사이 다른 창이 고쳤으면 덮어쓰지 않고 알린다.
@@ -57,17 +61,38 @@ const app = {
       btn(t('out'), { class: 'main', onclick: () => { this.view.flush?.(); this.exportBox(doc); } }, 'out'),
       menuBtn(t('more'), () => this.tools(doc, mode, at)));
   },
-  tools(doc, mode, at) { return [['show', t('show.name'), () => this.present(doc, at())], ['find', t('find'), () => this.find(), 'Ctrl+K'], ['look', t('look.title'), () => this.settings()]]; },
+  tools(doc, mode, at) { return [['show', t('show.name'), () => this.present(doc, at())], ['table', t('track.of'), () => this.track(doc.id)], ['find', t('find'), () => this.find(), 'Ctrl+K'], ['look', t('look.title'), () => this.settings()]]; },
   settings() { settingsBox({ onLang: () => this.route() }); },
   find() { if (document.querySelector('.find-box')) return; findBox(async () => [...(await store.loadAll()).map(resolve), ...EXAMPLES], (id, node) => this.read(id, node)); },
   async present(doc, at = null) { if (document.querySelector('.present')) return; const subs = await this.subsOf(doc); new Present(resolve(doc), { subs: new Map([...subs].map(([k, d]) => [k, resolve(d)])), at, onClose: (id) => { if (id && this.view instanceof Reader && this.view.doc.id === doc.id) this.view.go(id); } }); },
   lost(r) { toast(t(r?.bad ? 'doc.damaged' : 'doc.lost')); return this.home(); },
 
-  async read(id, at = null) {
+  // ── 진행 관리 ──
+  async track(flow = '') { await this.load(async () => true); this.hash('#track'); document.title = t('track'); this.show((el) => new Track(el, this, { load: () => this.trackData() }, { flow }), h('header.bar', null, this.logo(), h('strong.dt', null, t('track')))); },
+  async trackData() {
+    const runs = new Map((await store.rawRuns()).map((r) => [r.id, r.runs])), docs = [...await store.loadAll(), ...EXAMPLES], out = [];
+    for (const d of docs) { const subs = await this.subsOf(d), look = resolve(d), kids = new Map([...subs].map(([k, x]) => [k, resolve(x)])); out.push({ doc: look, subs: kids, runs: (runs.get(d.id) || []).map((r) => normalizeRun(r, d, subs)) }); } return out;
+  },
+  changeRun(id, run, fn) { return store.changeRun(id, run, fn).catch(() => this.full()); },
+  dropRun(id, run) { return store.dropRun(id, run).catch(() => this.full()); },
+  chooseRuns() { const i = h('input', { type: 'file', accept: '.hnrun,.json', multiple: true, hidden: true, onchange: () => { this.takeRuns([...i.files]); i.remove(); } }); document.body.append(i); i.click(); },
+  // 진행 파일을 여러 개 읽는다. 하나가 깨졌어도 나머지는 읽고, 파일마다 어떻게 됐는지 알려 준다
+  async takeRuns(files) {
+    const out = []; if (!files.length) return;
+    for (const f of files.slice(0, 500)) { try { if (f.size > 4e6) throw new Error(t('run.big')); out.push(await this.takeRun(readJson(await f.text(), f.name))); } catch (e) { out.push({ name: f.name, ok: false, msg: e.message }); } }
+    if (this.view instanceof Track) await this.view.reload(); else await this.track(); readResult(out);
+  },
+  async takeRun(raw) {
+    const got = readRunFile(raw), doc = await this.get(got.id); if (!doc) return { name: text(raw.run.name), title: got.title, ok: false, msg: t('take.noflow') };
+    const subs = await this.subsOf(doc), run = normalizeRun({ ...raw.run, sent: got.sent }, doc, subs); run.sent = got.sent; if (typeof raw.run.id !== 'string') run.id = uid('r');
+    const twin = run.name && (await store.loadRuns(doc)).some((r) => r.name === run.name && r.id !== run.id), how = await store.putRun(doc.id, run); return { name: run.name || t('track.noname'), title: resolve(doc).title, ok: how === 'new' || how === 'newer', msg: [t('take.' + how), run.lost && t('take.lost', { n: run.lost }), how === 'new' && twin && t('take.twin')].filter(Boolean).join(' ') };
+  },
+
+  async read(id, at = null, runId = null) {
     const got = await this.load(async () => { const r = this.sample(id) ? { doc: this.sample(id) } : await store.loadDoc(id); if (!r.doc) return r; const subs = await this.subsOf(r.doc); return { ...r, subs, runs: await store.loadRuns(r.doc, subs) }; }); if (!got) return; if (!got.doc) return this.lost(got);
-    const { doc, runs } = got, subs = new Map([...got.subs].map(([k, d]) => [k, resolve(d)])); this.hash('#read-' + id); document.title = resolve(doc).title; const fail = () => this.full();
+    if (runId) got.runs.sort((a, b) => (b.id === runId) - (a.id === runId)); const { doc, runs } = got, subs = new Map([...got.subs].map(([k, d]) => [k, resolve(d)])); this.hash('#read-' + id); document.title = resolve(doc).title; const fail = () => this.full();
     const keeper = { change: (run, fn) => store.changeRun(id, run, fn).catch(fail), drop: (run) => store.dropRun(id, run.id).catch(fail) };
-    this.show((el) => new Reader(el, resolve(doc), { subs, runs, keeper, multi: true, at, onShow: () => this.present(doc) }), this.bar(doc, 'read', () => (this.view.path.length ? this.view.path[0].cur : this.view.cur)));
+    this.show((el) => new Reader(el, resolve(doc), { subs, runs, keeper, multi: true, at, onShow: () => this.present(doc), onSend: (run) => sendBox(resolve(doc), subs, run), onCalendar: (run) => myCalendar(resolve(doc), subs, run) }), this.bar(doc, 'read', () => (this.view.path.length ? this.view.path[0].cur : this.view.cur)));
   },
   async edit(id, at = null) {
     const got = await this.load(() => store.loadDoc(id)); if (!got) return; if (!got.doc) return this.lost(got);
@@ -92,12 +117,13 @@ const app = {
   async adopt(doc) { if (await this.store(doc)) this.edit(doc.id); },
   async copy(doc, open = true) { const c = normalize({ ...structuredClone(doc), id: uid('d'), title: open ? doc.title : doc.title.slice(0, 74) + ' ' + t('copy.of'), edited: new Date().toISOString() }); if (await this.store(c) && open) return this.edit(c.id); },
 
-  chooseFile() { const i = h('input', { type: 'file', accept: '.html,.htm,.hnflow,.json,.txt', hidden: true, onchange: () => { if (i.files[0]) this.openFile(i.files[0]); i.remove(); } }); document.body.append(i); i.click(); },
+  chooseFile() { const i = h('input', { type: 'file', accept: '.html,.htm,.hnflow,.hnrun,.json,.txt', hidden: true, onchange: () => { if (i.files[0]) this.openFile(i.files[0]); i.remove(); } }); document.body.append(i); i.click(); },
   async openFile(file) { try { if (file.size > OPEN) throw new Error(t('bad.big')); await this.openText(await file.text(), file.name); } catch (e) { this.badFile(e); } },
   badFile(e) { modal(t('bad.title'), h('p', null, e.message)); },
   async openText(text, name) {
     if (/\.txt$/i.test(name)) { const { doc } = textToDoc(text, name.replace(/\.txt$/i, '')); if (!doc.nodes.length) throw new Error(t('bad.text')); return this.adopt(doc); }
-    const { doc, subs, run, files } = readFile(text, name), all = [doc, ...subs.values()];
+    const raw = readJson(text, name); if (raw?.format === PROGRESS) { const r = await this.takeRun(raw); await this.track(); return readResult([r]); }
+    const { doc, subs, run, files } = unpack(raw), all = [doc, ...subs.values()];
     // 붙은 파일부터 넣는다. 같은 번호에 다른 파일이 이미 있으면 새 번호를 준다
     const moved = new Map(); for (const [id, blob] of files) { try { moved.set(id, await putFile(blob, id)); } catch { throw new Error(t('bad.room')); } }
     for (const n of all.flatMap((d) => d.nodes)) for (const b of n.blocks) if (b.type === 'file') b.file = moved.get(b.file) || (await getFile(b.file) ? uid('gone') : b.file);
@@ -128,7 +154,7 @@ const app = {
       subs.size > 0 && h('p.dim', null, t('out.subs', { n: subs.size })), usesNew(doc) && h('p.dim', null, t('out.new')),
       runs.length > 0 && h('label.ck', null, withRun, h('span', null, t('out.run'), h('small', null, t('out.run.tip')))), pick]);
   },
-  async route() { const m = /^#(read|edit)-([a-z0-9_-]{1,40})$/i.exec(location.hash); if (m && (m[1] === 'read' || !store.hasDoc(m[2]))) return this.read(m[2]); if (m) return this.edit(m[2]); return this.home(); },
+  async route() { if (location.hash === '#track') return this.track(); const m = /^#(read|edit)-([a-z0-9_-]{1,40})$/i.exec(location.hash); if (m && (m[1] === 'read' || !store.hasDoc(m[2]))) return this.read(m[2]); if (m) return this.edit(m[2]); return this.home(); },
   // 어디서도 쓰지 않는 붙은 파일을 치운다. 하나라도 읽지 못하는 흐름이 있으면 하지 않는다
   async tidyFiles() { if (!(await store.allReadable())) return; const keep = new Set((await store.loadAll()).flatMap(fileIds)); for (const o of await store.allOlds()) try { for (const id of fileIds(JSON.parse(o.json))) keep.add(id); } catch { return; } await sweep(keep); },
 };
@@ -145,14 +171,15 @@ document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && !e
 addEventListener('dragover', (e) => { if (e.dataTransfer?.types.some((x) => x === 'Files' || x === 'text/uri-list')) e.preventDefault(); });
 addEventListener('drop', (e) => {
   const files = [...(e.dataTransfer?.files || [])]; if (!files.length) { if (e.dataTransfer?.types.includes('text/uri-list')) e.preventDefault(); return; } e.preventDefault();
-  const v = app.view, flow = /^(html?|hnflow|json)$/.test(extOf(files[0].name)); if (v instanceof Editor) { for (const el of v.board.els.values()) el.classList.remove('aim'); const id = v.board.overNode(e.clientX, e.clientY) || (v.side.contains(e.target) && v.ids().length === 1 ? v.ids()[0] : null); if (!flow && id) return v.attach(files, id); if (!flow && mimeOf(files[0].name) && extOf(files[0].name) !== 'txt') return toast(t('drop.node')); }
+  const v = app.view, flow = /^(html?|hnflow|hnrun|json)$/.test(extOf(files[0].name)); if (v instanceof Editor) { for (const el of v.board.els.values()) el.classList.remove('aim'); const id = v.board.overNode(e.clientX, e.clientY) || (v.side.contains(e.target) && v.ids().length === 1 ? v.ids()[0] : null); if (!flow && id) return v.attach(files, id); if (!flow && mimeOf(files[0].name) && extOf(files[0].name) !== 'txt') return toast(t('drop.node')); }
+  if (files.length > 1 && files.every((f) => extOf(f.name) === 'hnrun')) return app.takeRuns(files);
   app.openFile(files[0]);
 });
 // Windows 프로그램에서는 흐름 안의 주소를 기본 브라우저로 넘긴다
 document.addEventListener('click', (e) => { const a = self.hnOpenLink && e.target.closest?.('a[href^="http"]'); if (a) { e.preventDefault(); self.hnOpenLink(a.href); } });
 store.onOtherWindow(async (what, id) => {
   const v = app.view; if (what === 'doc') { if (v instanceof Editor && v.doc.id === id && !v.dirty && !app.saver?.busy && !document.querySelector('dialog[open]') && store.hasDoc(id)) { const at = v.ids()[0] || null; await app.edit(id, at); toast(t('other.loaded')); } else if (v instanceof Home) v.reload(); }
-  else if (what === 'runs' && v instanceof Reader && v.top.id === id) v.sync(await store.loadRuns(v.top, v.subs));
+  else if (what === 'runs' && v instanceof Reader && v.top.id === id) v.sync(await store.loadRuns(v.top, v.subs)); else if (v instanceof Track) v.reload();
 });
 
 // Windows 프로그램이 두 번 눌러 연 파일을 건네준다

@@ -11,10 +11,13 @@ import (
 
 // Windows 가 아니어도 시험할 수 있는 부분만 모았다.
 
+// 저장할 수 있는 종류와 저장 창에 보일 이름. 여기에 없는 확장자는 저장하지 않는다.
+var kinds = map[string]string{".html": "웹페이지", ".hnflow": "업무 흐름", ".hnrun": "진행 파일", ".hnback": "백업 파일", ".csv": "표", ".ics": "달력"}
+
 // 화면이 부탁한 이름을 그대로 믿지 않는다. 폴더 표시와 쓸 수 없는 글자를 빼고, 정해진 확장자만 받는다.
 func safeName(name string) (string, bool) {
 	ext := strings.ToLower(filepath.Ext(name))
-	if ext != ".html" && ext != ".hnflow" {
+	if kinds[ext] == "" {
 		return "", false
 	}
 	base := strings.Map(func(r rune) rune {

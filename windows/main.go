@@ -86,8 +86,7 @@ func askSave(hwnd uintptr, name string) string {
 		defer ole32.NewProc("CoUninitialize").Call()
 	}
 	ext := filepath.Ext(name)
-	label := map[string]string{".html": "웹페이지", ".hnflow": "업무 흐름"}[ext]
-	filter, _ := windows.UTF16FromString(label + " (*" + ext + ")")
+	filter, _ := windows.UTF16FromString(kinds[ext] + " (*" + ext + ")")
 	pat, _ := windows.UTF16FromString("*" + ext)
 	filter = append(append(filter, pat...), 0)
 	buf := make([]uint16, 32768)

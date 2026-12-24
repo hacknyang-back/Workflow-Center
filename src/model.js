@@ -185,6 +185,7 @@ export function normalizeRun(raw, doc, subs = null) {
   if (isId(r.id)) run.id = r.id;
   if (typeof r.start === 'string' && parseDay(r.start)) run.start = r.start;
   if (isoTime(r.edited)) run.edited = isoTime(r.edited);
+  if (isoTime(r.sent)) run.sent = isoTime(r.sent); // 진행 파일로 받은 기록이면 보낸 때
   lost = normalizePart(r, doc, run);
   for (const [id, d] of subs || []) if (own(obj(r.subs), id)) { const p = blankPart(); lost += normalizePart(r.subs[id], d, p); (run.subs ||= {})[id] = p; }
   if (lost) Object.defineProperty(run, 'lost', { value: lost, enumerable: false, configurable: true });

@@ -119,6 +119,14 @@ export async function changeRun(docId, run, fn = null) {
     if (at >= 0) { for (const k of ['done', 'seen', 'picks', 'answers']) r[k] ||= {}; if (fn) fn(r); else r = structuredClone(run); } r.edited = new Date().toISOString(); if (at < 0) rec.runs.push(r); else rec.runs[at] = r; await s('runs').put(rec);
   }); tell('runs', docId);
 }
+// 받은 진행을 넣는다. 같은 사람의 기록(run.id)이 있으면 더 새것만 받아들인다.
+export async function putRun(docId, run, max = 500) {
+  const out = await tx(['runs'], 'readwrite', async (s) => {
+    const rec = (await s('runs').get(docId)) || { id: docId, runs: [] }, at = rec.runs.findIndex((r) => r.id === run.id), old = rec.runs[at];
+    if (old?.sent === run.sent) return 'same'; if (old?.sent > run.sent) return 'older'; if (!old && rec.runs.length >= max) return 'full';
+    const next = { ...run, edited: new Date().toISOString() }; if (old) { if (!next.name) next.name = old.name || ''; if (!next.start) next.start = old.start || ''; rec.runs[at] = next; } else rec.runs.push(next); await s('runs').put(rec); return old ? 'newer' : 'new';
+  }); tell('runs', docId); return out;
+}
 export async function dropRun(docId, runId) { await tx(['runs'], 'readwrite', async (s) => { const rec = await s('runs').get(docId); if (rec) { rec.runs = rec.runs.filter((r) => r.id !== runId); await s('runs').put(rec); } }); tell('runs', docId); }
 
 // ── 판 기록 ── why: auto 저절로, named 이름 붙임, sent 내보냄, back 되돌리기 직전, clash 다른 창과 겹침

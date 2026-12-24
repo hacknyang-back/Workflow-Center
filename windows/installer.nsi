@@ -41,6 +41,11 @@ Section
   WriteRegStr HKCU "Software\Classes\HackNyang.hnflow" "" "업무 흐름도"
   WriteRegStr HKCU "Software\Classes\HackNyang.hnflow\DefaultIcon" "" "$INSTDIR\${NAME}.exe,0"
   WriteRegStr HKCU "Software\Classes\HackNyang.hnflow\shell\open\command" "" '"$INSTDIR\${NAME}.exe" "%1"'
+  ; 받은 진행 파일(.hnrun)도 두 번 누르면 진행 관리에 들어간다
+  WriteRegStr HKCU "Software\Classes\.hnrun" "" "HackNyang.hnrun"
+  WriteRegStr HKCU "Software\Classes\HackNyang.hnrun" "" "업무 흐름 진행"
+  WriteRegStr HKCU "Software\Classes\HackNyang.hnrun\DefaultIcon" "" "$INSTDIR\${NAME}.exe,0"
+  WriteRegStr HKCU "Software\Classes\HackNyang.hnrun\shell\open\command" "" '"$INSTDIR\${NAME}.exe" "%1"'
   WriteRegStr HKCU "${KEY}" "DisplayName" "${TITLE}"
   WriteRegStr HKCU "${KEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${KEY}" "Publisher" "HackNyang"
@@ -63,5 +68,9 @@ Section "Uninstall"
   ReadRegStr $0 HKCU "Software\Classes\.hnflow" ""
   StrCmp $0 "HackNyang.hnflow" 0 +2
   DeleteRegKey HKCU "Software\Classes\.hnflow"
+  DeleteRegKey HKCU "Software\Classes\HackNyang.hnrun"
+  ReadRegStr $0 HKCU "Software\Classes\.hnrun" ""
+  StrCmp $0 "HackNyang.hnrun" 0 +2
+  DeleteRegKey HKCU "Software\Classes\.hnrun"
   DeleteRegKey HKCU "${KEY}"
 SectionEnd

@@ -8,12 +8,13 @@ import (
 func TestSafeName(t *testing.T) {
 	for in, want := range map[string]string{
 		"신입 입사.html": "신입 입사.html", `..\..\Startup\a.html`: "Startup a.html", "a:b.hnflow": "a b.hnflow", ".html": "업무 흐름.html", "CON\x00.HTML": "CON.html",
+		"새내기.hnrun": "새내기.hnrun", "진행 관리 2026-12-24.csv": "진행 관리 2026-12-24.csv", "마감.ICS": "마감.ics", "백업.hnback": "백업.hnback",
 	} {
 		if got, ok := safeName(in); !ok || got != want {
 			t.Errorf("%q: %q, %v", in, got, ok)
 		}
 	}
-	for _, in := range []string{"a.exe", "a.html.bat", "a", ""} {
+	for _, in := range []string{"a.exe", "a.html.bat", "a.csv.lnk", "a.url", "a", ""} {
 		if got, ok := safeName(in); ok {
 			t.Errorf("%q 를 받았다: %q", in, got)
 		}

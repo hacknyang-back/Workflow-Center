@@ -5,14 +5,15 @@ import { showBlock } from './blocks.js';
 import { foldView, foldMap } from './fold.js';
 import { outs, ins, firstNode, activeNodes, tasksOf, blankRun, partOf, progress, kindName, isVideo, dayKey, parseDay, shortDay } from './model.js';
 import { t } from './i18n.js';
+import { hasDue } from './sendbox.js';
 import { look, SIZES } from './look.js';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const isStep = (n) => n.kind === 'step' || n.kind === 'branch';
 export class Reader {
   // keeper: { change(run, fn), drop(run) }. subs: 하위 흐름(id 에서 문서로). changes: 지난번과 달라진 것. onSend, onShow: 진행 보내기, 발표
-  constructor(root, doc, { subs = new Map(), runs = [], keeper = null, multi = false, at = null, onAt = null, changes = null, onSend = null, onShow = null } = {}) {
-    Object.assign(this, { top: doc, doc, subs, keeper, multi, onAt, changes, onSend, onShow }); this.runs = runs.length ? runs : [blankRun()]; this.run = this.runs[0]; this.cur = null; this.trail = []; this.path = []; this.shut = new Map();
+  constructor(root, doc, { subs = new Map(), runs = [], keeper = null, multi = false, at = null, onAt = null, changes = null, onSend = null, onShow = null, onCalendar = null } = {}) {
+    Object.assign(this, { top: doc, doc, subs, keeper, multi, onAt, changes, onSend, onShow, onCalendar }); this.runs = runs.length ? runs : [blankRun()]; this.run = this.runs[0]; this.cur = null; this.trail = []; this.path = []; this.shut = new Map();
     this.toc = h('nav.toc', { 'aria-label': t('toc') }); this.stage = h('div.stage'); this.pane = h('section.pane', { 'aria-label': t('pane'), tabindex: '-1' }); this.bar = h('div.follow'); this.crumbs = h('nav.crumbs', { 'aria-label': t('crumbs'), hidden: true });
     this.tocBtn = btn(t('toc'), { class: 'toc-btn', 'aria-expanded': 'false', onclick: () => this.openToc(!this.el.classList.contains('toc-on')) }, 'tasks');
     this.el = h('div.reader', null, this.toc, h('div.mid', null, this.crumbs, this.stage, this.bar), this.pane); root.append(this.el);
@@ -99,7 +100,7 @@ export class Reader {
     let k = 0; const pct = p.total ? p.pct : steps.length ? Math.round((seen / steps.length) * 100) : 0;
     put(this.toc, h('div.toc-head', null, h('div.who', null, this.multi && this.runs.length > 1 && h('select', { 'aria-label': t('run.whose'), onchange: (e) => this.pickRun(this.runs[+e.target.value]) }, this.runs.map((r, i) => h('option', { value: String(i), selected: r === this.run }, r.name || (r.start ? t('run.since', { d: r.start }) : t('run.noname', { n: i + 1 }))))), h('div.pair', null, name, start)),
       h('div.meter', null, h('span', null, p.total ? t('meter.tasks', { a: p.total, b: p.done }) : t('meter.steps', { a: steps.length, b: seen }), p.late > 0 && h('b.late', null, ' ' + t('meter.late', { n: p.late })), p.today > 0 && h('b.now', null, ' ' + t('meter.today', { n: p.today }))), h('i', { style: { '--p': pct + '%' } })),
-      h('div.toc-acts', null, this.multi && h('button.link', { type: 'button', onclick: () => this.addRun() }, t('run.add')), this.onSend && h('button.link', { type: 'button', onclick: () => this.onSend(this.run) }, t('run.send')), h('button.link', { type: 'button', onclick: () => this.reset() }, t(this.multi && this.runs.length > 1 ? 'run.drop' : 'run.reset')))),
+      h('div.toc-acts', null, this.multi && h('button.link', { type: 'button', onclick: () => this.addRun() }, t('run.add')), this.onSend && h('button.link', { type: 'button', onclick: () => this.onSend(this.run) }, t('run.send')), this.onCalendar && hasDue(this.top, this.subs) && h('button.link', { type: 'button', onclick: () => this.onCalendar(this.run) }, t('run.calendar')), h('button.link', { type: 'button', onclick: () => this.reset() }, t(this.multi && this.runs.length > 1 ? 'run.drop' : 'run.reset')))),
     h('ol', null, list.map((n) => { const b = this.badge(n), no = n.kind === 'step' ? ++k : null, done = this.isDone(n); return h('li', null, h('button', { type: 'button', id: 'toc-' + n.id, class: `${n.id === this.cur ? 'cur' : ''} ${done ? 'done' : ''} k-${n.kind}`, 'aria-current': n.id === this.cur ? 'step' : null, onclick: () => this.go(n.id) }, h('span.no', null, done && n.kind === 'step' ? icon('check', 14) : no || icon('branch', 15)), h('span', null, n.title || t('node.untitled'), this.part.stuck?.[n.id] && h('em', null, t('stuck.tag'))), b.of > 0 && h('small', null, `${b.n}/${b.of}`))); })));
     const ol = this.toc.querySelector('ol'); ol.scrollTop = top; if (focus) document.getElementById(focus)?.focus({ preventScroll: true });
     if (this.cur !== this.tocAt) { this.tocAt = this.cur; const c = ol.querySelector('.cur'); if (c && (c.offsetTop < ol.scrollTop || c.offsetTop + 44 > ol.scrollTop + ol.clientHeight)) ol.scrollTop = c.offsetTop - 60; }
