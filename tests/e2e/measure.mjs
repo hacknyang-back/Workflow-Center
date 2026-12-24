@@ -2,9 +2,9 @@
 //   node tests/e2e/measure.mjs <guide.html> [big|many|day|soak 분]...
 import { createRequire } from 'node:module'; import { pathToFileURL } from 'node:url'; import { writeFileSync, mkdtempSync } from 'node:fs'; import { join } from 'node:path'; import { tmpdir } from 'node:os';
 const pw = createRequire(import.meta.url)('playwright'), [file, ...what] = process.argv.slice(2), APP = pathToFileURL(file).href, tmp = mkdtempSync(join(tmpdir(), 'wfc-m-')), all = !what.length, want = (k) => all || what.includes(k);
-const browser = await pw.chromium.launch({ args: ['--js-flags=--expose-gc'] }), out = (k, v) => console.log(k.padEnd(34), v), mid = (l) => [...l].sort((a, b) => a - b)[l.length >> 1];
+const browser = await pw.chromium.launch(), out = (k, v) => console.log(k.padEnd(34), v), mid = (l) => [...l].sort((a, b) => a - b)[l.length >> 1];
 async function open() { const c = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' }), p = await c.newPage(); p.setDefaultTimeout(120000); p.on('pageerror', (e) => console.log('!!', e.message)); p.on('dialog', (d) => d.accept()); await p.goto(APP); await seen(p, '#app > *'); p.cdp = await c.newCDPSession(p); await p.cdp.send('Performance.enable'); return p; }
-const heap = async (p) => { await p.evaluate(() => { gc(); gc(); }); await p.waitForTimeout(150); const m = Object.fromEntries((await p.cdp.send('Performance.getMetrics')).metrics.map((x) => [x.name, x.value])); return { mb: +(m.JSHeapUsedSize / 1048576).toFixed(1), nodes: m.Nodes, listeners: m.JSEventListeners, cpu: m.TaskDuration }; };
+const heap = async (p) => { for (let i = 0; i < 3; i++) await p.cdp.send('HeapProfiler.collectGarbage'); await p.waitForTimeout(150); const m = Object.fromEntries((await p.cdp.send('Performance.getMetrics')).metrics.map((x) => [x.name, x.value])); return { mb: +(m.JSHeapUsedSize / 1048576).toFixed(1), nodes: m.Nodes, listeners: m.JSEventListeners, cpu: m.TaskDuration }; };
 const seen = (p, q) => p.locator(q).first().waitFor(); // waitForSelector 는 지나간 화면을 붙잡아 메모리가 새는 것처럼 보이게 한다
 const frame = (p) => p.evaluate(() => new Promise((ok) => requestAnimationFrame(() => setTimeout(ok, 0))));
 // 가로 25칸씩, 다섯에 하나는 갈림길
@@ -24,7 +24,7 @@ if (want('many')) {
   // 0.2.0 은 localStorage, 새 판은 켤 때 옮긴다. 넣는 방법을 같게 하려고 옛 자리에 적는다
   const put = await p.evaluate((l) => { let n = 0; for (const d of l) try { localStorage.setItem('hnflow.doc.' + d.id, JSON.stringify(d)); n++; } catch { break; } return n; }, docs); out('흐름 500: 옛 자리에 들어간 수', put);
   let t = Date.now(); await p.reload(); await seen(p, '.home'); await frame(p); out('흐름 500: 처음 켜기', Date.now() - t + 'ms'); const l = []; for (let i = 0; i < 5; i++) { t = Date.now(); await p.reload(); await seen(p, '.shelf .flow'); await frame(p); l.push(Date.now() - t); } out('흐름 500: 다시 켜기(가운데 값)', mid(l) + 'ms');
-  const have = await p.evaluate(() => document.querySelectorAll('.search').length); if (have) { await p.focus('.search'); const ty = []; for (const c of '흐름 499') { const a = Date.now(); await p.keyboard.type(c); await frame(p); ty.push(Date.now() - a); } out('흐름 500: 찾기 글자 하나', mid(ty) + 'ms'); } out('흐름 500: 메모리', (await heap(p)).mb + 'MB'); await p.context().close();
+  const have = await p.evaluate(() => document.querySelectorAll('.search').length); if (have) { await p.focus('.search'); const ty = []; for (const c of '흐름 499') { const a = Date.now(); await p.keyboard.type(c); await frame(p); ty.push(Date.now() - a); } out('흐름 500: 찾기 글자 하나', mid(ty) + 'ms'); } out('흐름 500: 메모리(켠 직후)', (await heap(p)).mb + 'MB'); await p.waitForTimeout(20000); out('흐름 500: 메모리(20초 뒤)', (await heap(p)).mb + 'MB'); await p.context().close();
 }
 if (want('day')) { // 반나절 동안 할 일을 몰아서 한다: 열고, 고치고, 처음 화면으로 돌아오기를 300번
   const p = await open(); await load(p, flow(60, 'd-day')); const at = async () => { const h = await heap(p); return `${h.mb}MB, 요소 ${h.nodes}, 듣는 곳 ${h.listeners}`; };
