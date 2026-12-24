@@ -5,6 +5,7 @@ import { listHeads, lasting, isBroken, deleteDoc, loadDoc } from './store.js';
 import { EXAMPLES } from './examples/index.js';
 import { BRAND } from './brand.js';
 import { textToDoc } from './text.js';
+import { mdToDoc, looksMd } from './md.js';
 import { shortDay } from './model.js';
 import { t, compare } from './i18n.js';
 import { onLook } from './look.js';
@@ -54,7 +55,7 @@ export class Home {
   reload() { this.docs = listHeads(); this.draw(); }
   typed() {
     const ta = h('textarea', { rows: 12, 'aria-label': t('typed.text'), spellcheck: 'false' }), cv = h('canvas'), say = h('p.say', { role: 'status' }); ta.value = t('typed.sample'); let doc;
-    const draw = () => { const r = textToDoc(ta.value); doc = r.doc; const has = doc.nodes.length > 0; cv.hidden = !has; if (has) thumb(cv, doc, 420, 250); say.textContent = has ? facts(doc) + (r.skipped ? '. ' + t('typed.skipped', { n: r.skipped }) : '') : t('typed.none'); ok.disabled = !has; };
+    const draw = () => { const md = looksMd(ta.value), r = md ? mdToDoc(ta.value) : textToDoc(ta.value); doc = r.doc; if (md) r.skipped = r.count; const has = doc.nodes.length > 0; cv.hidden = !has; if (has) thumb(cv, doc, 420, 250); say.textContent = has ? facts(doc) + (r.skipped ? '. ' + t('typed.skipped', { n: r.skipped }) : '') : t('typed.none'); ok.disabled = !has; };
     const ok = btn(t('typed.ok'), { class: 'main', onclick: () => { d.close(); this.app.adopt(doc); } });
     ta.addEventListener('input', () => { clearTimeout(this.t); this.t = setTimeout(draw, 150); });
     const d = modal(t('home.typed'), h('div.typed', null, h('div', null, ta, h('dl.rules', null, t('typed.rules').split('|').map((x) => x.split('::')).map(([a, b]) => [h('dt', null, a), h('dd', null, b)]))), h('div.look', null, cv, say)), [btn(t('cancel'), { class: 'ghost', onclick: () => d.close() }), ok], { wide: true }); draw(); ta.focus();

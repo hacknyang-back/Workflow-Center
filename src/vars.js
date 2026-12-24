@@ -28,3 +28,5 @@ export function usedVars(doc) {
   const got = new Map(); eachText(structuredClone(doc), (s) => { for (const m of s.matchAll(SLOT)) { const k = varKey(m[1]); got.set(k, (got.get(k) || 0) + 1); } return s; }); return got;
 }
 export function emptyVars(doc) { const map = mapOf(doc); return [...usedVars(doc).keys()].filter((k) => !map.get(k)); }
+// 변수 이름을 바꾸면 내용 속의 자리도 함께 바꾼다
+export function renameVar(doc, from, to) { const a = varKey(from), v = doc.vars?.find((x) => varKey(x.name) === a); if (v) v.name = to; eachText(doc, (s) => (s.includes('{{') ? s.replace(SLOT, (all, name) => (varKey(name) === a ? `{{${to}}}` : all)) : s)); }

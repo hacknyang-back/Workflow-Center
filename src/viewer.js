@@ -21,7 +21,7 @@ try {
     view?.destroy(); document.title = doc.title; let runs = loadRuns(doc, subs); if (!runs.length && got.run) runs = [got.run]; const host = h('main.host');
     root.replaceChildren(h('header.bar', null, h('strong.dt', null, doc.title), h('div.sp'), btn(t('show.name'), { class: 'wide-only', onclick: () => present(view.path.length ? null : view.cur) }, 'show'), menuBtn(t('more'), () => [['show', t('show.name'), () => present(view.path.length ? null : view.cur)], ['find', t('find'), find, 'Ctrl+K'], ['look', t('look.title'), () => settingsBox({ onLang: start })]])), host);
     const keep = (_, rest) => saveRuns(doc, rest);
-    view = new Reader(host, doc, { subs, runs, keeper: { change: (run, fn, all) => saveRuns(doc, all), drop: keep }, onShow: () => present(null), onSend: (run) => sendBox(doc, subs, run), onCalendar: (run) => myCalendar(doc, subs, run) });
+    view = new Reader(host, doc, { subs, runs, keeper: { change: (run, fn, all) => saveRuns(doc, all), drop: keep }, changes: got.changes, onShow: () => present(null), onSend: (run) => sendBox(doc, subs, run), onCalendar: (run) => myCalendar(doc, subs, run) });
   };
   start(); addEventListener('storage', (e) => { if (e.key === 'hnflow.runs.' + doc.id) view.sync(loadRuns(doc, subs)); });
   document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && !document.querySelector('dialog[open],.present')) { e.preventDefault(); find(); } });

@@ -8,7 +8,7 @@ import { t, num } from './i18n.js';
 
 const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
 export const sizeText = (n) => (n < 1024 ? n + 'B' : n < 1048576 ? Math.round(n / 1024) + 'KB' : (n / 1048576).toFixed(1) + 'MB');
-export const copyText = async (text) => { try { await navigator.clipboard.writeText(text); toast(t('copy.done')); } catch { const a = h('textarea', { style: { position: 'fixed', opacity: 0 } }); a.value = text; document.body.append(a); a.select(); const ok = document.execCommand('copy'); a.remove(); toast(t(ok ? 'copy.done' : 'copy.fail')); } };
+export const copyText = async (text, done = t('copy.done')) => { try { await navigator.clipboard.writeText(text); toast(done); } catch { const a = h('textarea', { style: { position: 'fixed', opacity: 0 } }); a.value = text; document.body.append(a); a.select(); const ok = document.execCommand('copy'); a.remove(); toast(ok ? done : t('copy.fail')); } };
 
 export function openPage(b) { const d = modal(b.title || t('block.page'), h('div.rich.paper', null, b.text.trim() ? rich(b.text) : h('p.dim', null, t('page.empty'))), null, { wide: true }); d.classList.add('paper-box'); }
 const card = (ic, title, small, props = {}, tag = 'button.card.go') => h(tag, tag.startsWith('button') ? { type: 'button', ...props } : props, h('span.ci', null, icon(ic, 22)), h('span.ct', null, h('b', null, title), h('small', null, small)));

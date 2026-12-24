@@ -37,7 +37,7 @@ export function textToDoc(text, fallbackTitle = undefined) {
   }
   return { doc: layout(normalize(doc)), skipped };
 }
-function parseTask(s) {
+export function parseTask(s) {
   let due = null, who = '';
   s = s.replace(/(?:^|\s)(D-?day|D[+-]\d{1,3})\s*$/i, (_, d) => { due = parseDue(d); return ''; });
   s = s.replace(/\s@([^@]{1,30})$/, (_, w) => { who = w.trim(); return ''; });

@@ -36,11 +36,11 @@ export function paintFlow(c, doc, { small = false } = {}) {
 }
 const bars = (c, s, p, col) => { c.globalAlpha = 0.35; c.fillStyle = col; for (let y = 16; y < s.h - 14; y += 21) c.fillRect(p, y, s.w - p * 2, 7); c.globalAlpha = 1; };
 export function summary(n) { const m = new Map(); for (const b of n.blocks) m.set(b.type, (m.get(b.type) || 0) + (b.type === 'tasks' ? b.tasks.length : 1)); return [...m].map(([k, c]) => (k === 'text' ? t('block.text') : `${t(k === 'link' ? 'foot.link' : 'block.' + k)} ${c}`)).join(', '); }
-export function thumb(cv, doc, W, H, { light = false } = {}) {
+export function thumb(cv, doc, W, H, { light = false, max = 0.8 } = {}) {
   LOOK = !light && document.documentElement.dataset.theme === 'dark' ? DARK : LIGHT;
   const dpr = Math.min(2, self.devicePixelRatio || 1), c = cv.getContext('2d'); cv.width = W * dpr; cv.height = H * dpr;
   const sizes = new Map(doc.nodes.map((n) => [n.id, sizeOf(n)])), b = boundsOf(doc, sizes); if (!b) return;
-  const z = Math.min((W - 28) / (b.w + 60), (H - 28) / (b.h + 60), 0.8); c.setTransform(dpr * z, 0, 0, dpr * z, dpr * (W / 2 - (b.l + b.w / 2) * z), dpr * (H / 2 - (b.t + b.h / 2) * z)); paintFlow(c, doc, { small: z < 0.42 }); LOOK = LIGHT;
+  const z = Math.min((W - 28) / (b.w + 60), (H - 28) / (b.h + 60), max); c.setTransform(dpr * z, 0, 0, dpr * z, dpr * (W / 2 - (b.l + b.w / 2) * z), dpr * (H / 2 - (b.t + b.h / 2) * z)); paintFlow(c, doc, { small: z < 0.42 }); LOOK = LIGHT;
 }
 export async function toPng(doc) {
   await document.fonts.load('700 15px "HN Guide Text"', '가').catch(() => {}); const sizes = new Map(doc.nodes.map((n) => [n.id, sizeOf(n)])), b = boundsOf(doc, sizes, routeAll(doc, sizes)); if (!b) return null;

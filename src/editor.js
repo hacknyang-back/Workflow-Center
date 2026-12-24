@@ -7,6 +7,8 @@ import { ICONS, iconName } from './icons.js';
 import { layout } from './layout.js';
 import { sizeOf } from './size.js';
 import { putFile, getFile, fileIds } from './files.js';
+import { usedVars, renameVar, varKey } from './vars.js';
+import { copyText } from './blocks.js';
 import { KINDS, COLORS, MAX, kindName, colorName, blockName, FILE_TYPES, GRID, blankNode, blankBlock, link, removeNodes, cloneNodes, outs, review, uid, webUrl, isVideo, mimeOf, parseDue, dueLabel } from './model.js';
 
 const tools = () => ['step', 'branch', 'start', 'end', 'note', 'area'].map((k) => [k, kindName(k), t('tool.' + k)]);
@@ -134,8 +136,17 @@ export class Editor {
   docSide() {
     const w = review(this.doc, { has: (id) => this.flows().some((f) => f.id === id) });
     return [h('h2', null, t('ed.this')), this.text('d-title', t('ed.name'), this.doc.title, (v) => { this.doc.title = v || t('doc.untitled'); }, { max: 80 }), this.text('d-summary', t('ed.summary'), this.doc.summary, (v) => { this.doc.summary = v; }, { max: 600, area: true, ph: t('ed.summary.ph') }), this.text('d-folder', t('ed.folder'), this.doc.folder, (v) => { this.doc.folder = v.trim(); }, { max: 24, ph: t('ed.folder.ph'), list: 'folders' }), h('datalist#folders', null, this.folders.map((f) => h('option', { value: f }))),
+      this.varBox(),
       this.doc.nodes.length > 0 && h('div.f', null, h('h3', null, t('ed.review')), w.length ? h('ul.review', null, w.slice(0, 12).map((x) => h('li', null, x.node ? h('button', { type: 'button', onclick: () => { this.pick([x.node]); this.board.reveal(x.node, { centre: true }); } }, x.msg) : x.msg))) : h('p.good', null, icon('check', 18), t('ed.review.good'))),
       h('details.keys', null, h('summary', null, t('ed.keys')), h('dl', null, t('ed.keylist').split('|').map((x) => x.split('=')).map(([a, b]) => [h('dt', null, a), h('dd', null, b)])))];
+  }
+  // 변수: 제품 이름이나 버전처럼 여러 곳에 쓰는 말을 한 번에 바꾼다
+  varBox() {
+    const vars = this.doc.vars || [], used = usedVars(this.doc), loose = [...used.keys()].filter((k) => !vars.some((v) => varKey(v.name) === k)), full = vars.length >= MAX.vars, clean = (s) => varKey(s.replace(/[{}]/g, '')).slice(0, 30);
+    const plus = (name) => { this.change(() => { (this.doc.vars ||= []).push({ name, value: '' }); }); this.side.querySelector(`#vv-${this.doc.vars.length - 1}`)?.focus(); }, fresh = () => { let i = 1, n; do n = t('ed.var.new') + (i > 1 ? ' ' + i : ''); while (vars.some((v) => v.name === n) && i++); return n; };
+    return h('details.f.vars', { open: this.varsOpen ?? (vars.length > 0 || loose.length > 0), ontoggle: (e) => { this.varsOpen = e.target.open; } }, h('summary', null, h('h3', null, t('ed.vars'))), h('p.dim', null, t('ed.vars.tip')),
+      vars.map((v, i) => h('div.var', null, h('input', { id: 'vn-' + i, type: 'text', maxlength: 30, value: v.name, 'aria-label': t('ed.var.name', { n: i + 1 }), onchange: (e) => { const to = clean(e.target.value); if (!to || to === v.name || vars.some((x) => x !== v && varKey(x.name) === to)) { e.target.value = v.name; return; } this.change(() => renameVar(this.doc, v.name, to)); } }), this.text('vv-' + i, t('ed.var.value', { n: v.name }), v.value, (x) => { v.value = x; }, { max: 200, key: 'va' + i, hide: true, ph: t('ed.var.ph') }), iconBtn('copy', t('ed.var.copy', { n: v.name }), { onclick: () => copyText(`{{${v.name}}}`, t('ed.var.copied', { n: v.name })) }), iconBtn('x', t('ed.var.del', { n: v.name }), { onclick: () => this.change(() => { this.doc.vars.splice(i, 1); if (!this.doc.vars.length) delete this.doc.vars; }) }), h('small.dim', null, t('ed.var.used', { n: used.get(varKey(v.name)) || 0 })))),
+      loose.length > 0 && h('div.inline', null, loose.slice(0, 6).map((k) => btn(t('ed.var.add', { n: k }), { class: 'small', disabled: full, onclick: () => plus(k) }, 'plus'))), btn(t('ed.var.more'), { class: 'small', disabled: full, onclick: () => plus(fresh()) }, 'plus'));
   }
   nodeSide(n) {
     const note = n.kind === 'note', o = outs(this.doc, n.id), set = (f, k) => this.change(() => { f(n); }, k);

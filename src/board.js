@@ -98,6 +98,7 @@ export class Board {
   }
   // 칸 위에 붙이는 짧은 글: Map(칸 id 에서 { cls, text })
   setNotes(m) { this.notes = m; this.paintNotes(); }
+  setEdgeNotes(m) { for (const [id, o] of this.eels) for (const el of [o.g, o.tag]) if (el) for (const k of ['new', 'changed', 'gone']) el.classList.toggle('is-' + k, m.get(id) === k); }
   paintNotes() { for (const [id, el] of this.els) { const n = this.notes.get(id), old = el.querySelector('.say-tag'); el.classList.remove('is-new', 'is-gone', 'is-changed', 'is-stuck'); if (n) { el.classList.add(n.cls); if (old) old.textContent = n.text; else el.append(h('span.say-tag', null, n.text)); } else old?.remove(); } }
 
   // ── 보는 자리 ──

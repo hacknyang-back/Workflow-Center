@@ -1,7 +1,7 @@
 // 이 컴퓨터에 저장하기. 흐름, 진행 기록, 판 기록, 자동 백업을 IndexedDB 에 둔다.
 // 이름이 바뀌어도 자료를 잃지 않게 저장소 이름에는 제품 이름을 넣지 않는다.
 // 0.2.0 은 흐름을 localStorage 에 두었다. 켤 때 한 번 옮기고, 제대로 옮겨졌는지 읽어 본 뒤에만 옛것을 지운다.
-import { normalize, normalizeRun, flowsOf, uid } from './model.js';
+import { normalize, normalizeRun, flowsOf, stamp, uid } from './model.js';
 import { resolve } from './vars.js';
 
 const P = 'hnflow.', DB = 'hnflow-docs', STORES = ['docs', 'heads', 'runs', 'olds', 'safes'];
@@ -35,7 +35,7 @@ const memTx = (s) => { const m = mem[s], key = s === 'olds' || s === 'safes' ? '
 // 글이 조금이라도 바뀌면 달라지는 짧은 값. 깨진 기록을 알아보는 데만 쓴다.
 export function sumOf(s) { let a = 0xdeadbeef, b = 0x41c6ce57; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); } a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909); b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909); return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36); }
 const headOf = (doc, rev) => { const d = resolve(doc); return { id: doc.id, title: d.title, summary: d.summary, folder: doc.folder, edited: doc.edited, steps: d.nodes.filter((n) => n.kind === 'step').length, ways: d.nodes.filter((n) => n.kind === 'branch').length, words: d.nodes.map((n) => n.title).join('\n').slice(0, 20000), flows: flowsOf(doc), rev }; };
-const recOf = (doc, rev) => { const json = JSON.stringify(doc); return { id: doc.id, rev, json, sum: sumOf(json), edited: doc.edited }; };
+const recOf = (doc, rev) => { stamp(doc); const json = JSON.stringify(doc); return { id: doc.id, rev, json, sum: sumOf(json), edited: doc.edited }; };
 function docOf(rec) { if (typeof rec.json !== 'string' || sumOf(rec.json) !== rec.sum) throw new Error('damaged'); return normalize(JSON.parse(rec.json)); }
 
 // ── 켤 때 ──
@@ -135,6 +135,7 @@ export async function addOld(doc, why, name = '') {
   const json = JSON.stringify(doc), sum = sumOf(json);
   return tx(['olds'], 'readwrite', async (s) => {
     const mine = (await s('olds').of(doc.id)).sort((a, b) => b.no - a.no); if ((why === 'auto' || why === 'back' || why === 'clash') && mine[0]?.sum === sum) return null;
+    const twin = why === 'sent' && mine.find((o) => o.why === 'sent'); if (twin && twin.sum === sum) return twin.no; // 같은 것을 또 내보냈다
     const no = await s('olds').put({ doc: doc.id, at: new Date().toISOString(), why, name, json, sum }); for (const o of mine.filter((o) => o.why === why).slice(KEEP[why] - 1)) await s('olds').del(o.no); return no;
   });
 }
