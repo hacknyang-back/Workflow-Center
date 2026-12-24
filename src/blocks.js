@@ -10,13 +10,15 @@ const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } 
 export const sizeText = (n) => (n < 1024 ? n + 'B' : n < 1048576 ? Math.round(n / 1024) + 'KB' : (n / 1048576).toFixed(1) + 'MB');
 export const copyText = async (text, done = t('copy.done')) => { try { await navigator.clipboard.writeText(text); toast(done); } catch { const a = h('textarea', { style: { position: 'fixed', opacity: 0 } }); a.value = text; document.body.append(a); a.select(); const ok = document.execCommand('copy'); a.remove(); toast(ok ? done : t('copy.fail')); } };
 
-export function openPage(b) { const d = modal(b.title || t('block.page'), h('div.rich.paper', null, b.text.trim() ? rich(b.text) : h('p.dim', null, t('page.empty'))), null, { wide: true }); d.classList.add('paper-box'); }
+// 여러 줄 명령에는 복사 단추를 붙인다. 손으로 긁으면 줄이 빠지기 쉽다
+const withCopy = (els) => els.map((el) => (el.localName === 'pre' ? h('div.codebox', null, el, iconBtn('copy', t('copy.code'), { onclick: () => copyText(el.textContent) })) : el));
+export function openPage(b) { const d = modal(b.title || t('block.page'), h('div.rich.paper', null, b.text.trim() ? withCopy(rich(b.text)) : h('p.dim', null, t('page.empty'))), null, { wide: true }); d.classList.add('paper-box'); }
 const card = (ic, title, small, props = {}, tag = 'button.card.go') => h(tag, tag.startsWith('button') ? { type: 'button', ...props } : props, h('span.ci', null, icon(ic, 22)), h('span.ct', null, h('b', null, title), h('small', null, small)));
 
 // ctx.run 이 있으면 체크하고 답할 수 있다. ctx.change(fn) 은 기록을 바꾸고 저장한다. ctx.enter(id) 는 하위 흐름도로 들어간다.
 export function showBlock(b, ctx) {
   const { run, change } = ctx;
-  if (b.type === 'text') return b.text.trim() ? h('div.rich', null, rich(b.text)) : null;
+  if (b.type === 'text') return b.text.trim() ? h('div.rich', null, withCopy(rich(b.text))) : null;
   if (b.type === 'page') return card('page', b.title || t('block.page'), t('page.open', { n: num(b.text.length) }), { onclick: () => openPage(b) });
   if (b.type === 'flow') return showFlow(b, ctx);
   if (b.type === 'link') {

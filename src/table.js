@@ -3,14 +3,14 @@ import { progress, dueDate, dueLabel, dayKey } from './model.js';
 import { t } from './i18n.js';
 
 // ── 표 ── 엑셀은 = + - @ 로 시작하는 칸을 셈으로 실행한다. 앞에 ' 를 붙여 글로만 읽게 한다.
-export const cell = (v) => { let s = String(v ?? ''); if (/^[\s\u00a0\u200b]*[=+\-@\t\r\n|%\uff1d\uff0b\uff0d\uff20]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
+export const cell = (v) => { let s = String(v ?? ''); if (/^[\s\u00a0\u200b]*[=+\-@\t\r\n|%\uff1d\uff0b\uff0d\uff20]/.test(s)) s = "'" + s; s = s.replace(/([;\t\r\n][ \u00a0]{0,20})(?=[=+\-@\uff1d\uff0b\uff0d\uff20])/g, "$1'"); /* 칸을 ; 로 나누는 나라의 엑셀은 칸 가운데서도 새 칸을 시작한다 */ return '"' + s.replace(/"/g, '""') + '"'; };
 // 앞의 \ufeff 는 엑셀이 한글을 바르게 읽게 하는 표시다
 export const toCsv = (rows) => '\ufeff' + rows.map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';
 export function peopleCsv(rows) {
-  return toCsv([t('csv.people').split('|'), ...rows.map(({ doc, run, p }) => [run.name, doc.title, run.start, t('track.done', { a: p.done, b: p.total }), p.at?.title || '', p.lateList.map((x) => x.task.text).join(' / '), p.todayList.map((x) => x.task.text).join(' / '), p.stuck.map((x) => `${x.node.title}: ${x.why}`).join(' / '), run.sent ? run.sent.slice(0, 10) : ''])]);
+  return toCsv([t('csv.people').split('|'), ...rows.map(({ doc, run, p }) => [run.name, doc.title, run.start, t('track.done', { a: p.done, b: p.total }), p.at?.title || '', p.lateList.map((x) => x.task.text).join(' / '), p.todayList.map((x) => x.task.text).join(' / '), p.stuck.map((x) => `${x.node.title}: ${x.why}`).join(' / '), run.sent > '1971' ? dayKey(new Date(run.sent)) : ''])]);
 }
 export function tasksCsv(rows, today) {
-  return toCsv([t('csv.tasks').split('|'), ...rows.flatMap(({ doc, run, p }) => p.list.map((x) => [run.name, doc.title, [...x.path.map((n) => n.title), x.node.title].join(' > '), x.task.text, x.task.who, x.day || dueLabel(x.task.due), t(x.done ? 'state.done' : x.day && x.day < today ? 'state.late' : 'state.open'), x.done && x.done > '1971' ? x.done.slice(0, 10) : '']))]);
+  return toCsv([t('csv.tasks').split('|'), ...rows.flatMap(({ doc, run, p }) => p.list.map((x) => [run.name, doc.title, [...x.path.map((n) => n.title), x.node.title].join(' > '), x.task.text, x.task.who, x.day || dueLabel(x.task.due), t(x.done ? 'state.done' : x.day && x.day < today ? 'state.late' : 'state.open'), x.done && x.done > '1971' ? dayKey(new Date(x.done)) : '']))]);
 }
 
 // ── 달력 ── RFC 5545. 하루 종일 일정으로 넣어 시간대가 달라도 날짜가 밀리지 않게 한다.

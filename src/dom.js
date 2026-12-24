@@ -39,7 +39,7 @@ export function icon(name, size = 20) {
 export function richText(text) {
   const out = [];
   String(text).split(/(https?:\/\/[^\s<>"'`]+)/g).forEach((part, i) => {
-    if (i % 2) { let u = null; try { u = new URL(part.replace(/[.,)\]]+$/, '')); } catch { /* 주소가 아님 */ } if (u && (u.protocol === 'https:' || u.protocol === 'http:') && !u.username) { out.push(h('a', { href: u.href, target: '_blank', rel: 'noopener noreferrer' }, u.href)); const rest = part.slice(part.replace(/[.,)\]]+$/, '').length); if (rest) out.push(rest); return; } }
+    if (i % 2) { let u = null, end = part.length; while (end && '.,)]'.includes(part[end - 1])) end--; try { u = new URL(part.slice(0, end)); } catch { /* 주소가 아님 */ } if (u && (u.protocol === 'https:' || u.protocol === 'http:') && !u.username && !u.password) { out.push(h('a', { href: u.href, target: '_blank', rel: 'noopener noreferrer' }, u.href)); const rest = part.slice(end); if (rest) out.push(rest); return; } }
     if (part) out.push(part);
   });
   return out;
@@ -66,6 +66,8 @@ export function rich(text) {
 export const btn = (label, props = {}, ic) => { const { class: cls = '', ...rest } = props; return h('button.btn', { type: 'button', class: cls, ...rest }, ic && icon(ic, 18), label && h('span', null, label)); };
 export const iconBtn = (ic, label, props = {}) => h('button.ibtn', { type: 'button', 'aria-label': label, title: label, ...props }, icon(ic));
 
+// 그사이 다른 것을 고쳤으면 '되돌리기'가 엉뚱한 것을 되돌린다. 단추를 치운다
+export const dropUndo = () => document.querySelector('.toast button')?.parentNode.remove();
 export function toast(msg, action) {
   document.querySelector('.toast')?.remove();
   const el = h('div.toast', { role: 'status', popover: 'manual' }, msg, action && h('button', { type: 'button', onclick: () => { action.run(); el.remove(); } }, action.label));

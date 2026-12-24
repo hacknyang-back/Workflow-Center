@@ -15,19 +15,19 @@ import { sendBox, myCalendar } from './sendbox.js';
 import { findBox } from './find.js';
 import { settingsBox } from './settings.js';
 import { TEMPLATES, sample, isExample } from './examples/index.js';
-import { blankDoc, normalize, uid, review, mimeOf, extOf, flowsOf, usesNew, normalizeRun, PROGRESS } from './model.js';
+import { blankDoc, normalize, uid, review, mimeOf, extOf, flowsOf, usesNew, normalizeRun, PROGRESS, isUsed, blankRun } from './model.js';
 import * as store from './store.js';
 import { toHtml, toPlain, packFiles, readJson, unpack, fileName, saveFile, saveError, gatherSubs } from './share.js';
 import { getFile, putFile, sweep, fileIds } from './files.js';
 import { resolve } from './vars.js';
 import { textToDoc } from './text.js';
 import { mdToDoc, looksMd } from './md.js';
-import { changesOf } from './diff.js';
+import { changesOf, diffDocs } from './diff.js';
 import { History, Compare, whenText } from './history.js';
 import { Guide } from './guide.js';
 import { toPng } from './paint.js';
 import { printRun } from './print.js';
-import { BACKUP, readBackup, autoBackup, listBackups } from './backup.js';
+import { BACKUP, readBackup, autoBackup, listBackups, keepNow } from './backup.js';
 import { backupBox, pickBox } from './backupbox.js';
 
 addWords(WORDS_APP);
@@ -36,6 +36,8 @@ const mark = () => { const m = h('span.mark', { 'aria-hidden': 'true' }); m.appe
 const text = (v) => (typeof v === 'string' ? v.slice(0, 40) : '');
 const plain = (d) => JSON.stringify({ ...toPlain(d), edited: '' });
 
+// 백업이 하나도 없으면 처음 저장한 뒤에 바로 만든다. 다시 켤 때까지 기다리면 첫날 잃은 것을 되살릴 수 없다
+let backed = false; const firstBackup = async () => { if (backed) return; backed = true; if (!(await store.listSafes()).length) await autoBackup(true).catch(() => {}); };
 // 고치는 흐름 하나를 차례대로 저장한다. 그 사이 다른 창이 고쳤으면 덮어쓰지 않고 알린다.
 class Saver {
   constructor(doc, rev, say, onClash) { Object.assign(this, { doc, rev, say, onClash }); this.busy = null; this.again = false; this.last = structuredClone(doc); this.keptAt = 0; }
@@ -45,7 +47,7 @@ class Saver {
   async loop() {
     while (this.again && !this.stop) {
       this.again = false; const snap = structuredClone(this.doc); await this.keep();
-      try { const r = await store.saveDoc(snap, this.rev); if (r.clash) { this.stop = true; this.say('clash'); return this.onClash(r); } this.rev = r.rev; this.last = snap; if (!this.again) { store.dropHot(this.doc.id); this.say('saved'); } } catch { store.keepHot(snap, this.rev); this.say('failed'); return app.full(); }
+      try { const r = await store.saveDoc(snap, this.rev); if (r.clash) { this.stop = true; this.say('clash'); return this.onClash(r); } this.rev = r.rev; this.last = snap; if (!this.again) { store.dropHot(this.doc.id); this.say('saved'); firstBackup(); } } catch { store.keepHot(snap, this.rev); this.say('failed'); return app.full(); }
     }
   }
 }
@@ -80,7 +82,7 @@ const app = {
   async past(id) {
     const got = await this.load(() => store.loadDoc(id)); if (!got) return; if (!got.doc) return this.lost(got); const { doc } = got; this.hash('#past-' + id); document.title = resolve(doc).title;
     const swap = (o) => ({ ...structuredClone(o.doc), id, edited: new Date().toISOString() });
-    this.show((el) => new History(el, { doc, load: () => store.listOlds(id), drop: (no) => store.dropOld(no).catch(() => this.full()), name: (n) => store.addOld(doc, 'named', n).catch(() => this.full()), apart: (o) => this.copy(o.doc), restore: async (o) => { if (await this.replace(swap(o))) { await this.edit(id); toast(t('past.done')); } } }),
+    this.show((el) => new History(el, { doc, load: () => store.listOlds(id), drop: (no) => store.dropOld(no).catch(() => this.full()), name: (n) => store.addOld(doc, 'named', n).catch(() => this.full()), apart: (o) => this.copy(o.doc), people: async () => (await store.loadRuns(doc)).filter(isUsed).length, restore: async (o) => { if (await this.replace(swap(o))) { await this.edit(id); toast(t('past.done')); } } }),
       h('header.bar', null, this.logo(), h('strong.dt', null, resolve(doc).title), h('div.sp'), btn(t('past.close'), { onclick: () => this.edit(id) }, 'pen')));
   },
   // 있던 것을 판으로 남긴 뒤에 새 내용으로 바꾼다. 판을 남기지 못하면 바꾸지 않는다
@@ -99,7 +101,7 @@ const app = {
   // 진행 파일을 여러 개 읽는다. 하나가 깨졌어도 나머지는 읽고, 파일마다 어떻게 됐는지 알려 준다
   async takeRuns(files) {
     const out = []; if (!files.length) return;
-    for (const f of files.slice(0, 500)) { try { if (f.size > 4e6) throw new Error(t('run.big')); out.push(await this.takeRun(readJson(await f.text(), f.name))); } catch (e) { out.push({ name: f.name, ok: false, msg: e.message }); } }
+    for (const f of files.slice(0, 500)) { try { if (/^html?$/.test(extOf(f.name))) throw new Error(t('run.html')); if (f.size > 4e6) throw new Error(t('run.big')); out.push(await this.takeRun(readJson(await f.text(), f.name))); } catch (e) { out.push({ name: f.name, ok: false, msg: e.message }); } }
     if (this.view instanceof Track) await this.view.reload(); else await this.track(); readResult(out);
   },
   async takeRun(raw) {
@@ -110,9 +112,10 @@ const app = {
 
   async read(id, at = null, runId = null, changes = null) {
     const got = await this.load(async () => { const r = this.sample(id) ? { doc: this.sample(id) } : await store.loadDoc(id); if (!r.doc) return r; const subs = await this.subsOf(r.doc); return { ...r, subs, runs: await store.loadRuns(r.doc, subs) }; }); if (!got) return; if (!got.doc) return this.lost(got);
-    if (runId) got.runs.sort((a, b) => (b.id === runId) - (a.id === runId)); const { doc, runs } = got, subs = new Map([...got.subs].map(([k, d]) => [k, resolve(d)])); this.hash('#read-' + id); document.title = resolve(doc).title; const fail = () => this.full();
+    got.runs.sort((a, b) => (b.id === runId) - (a.id === runId) || !!a.sent - !!b.sent); if (!runId && got.runs[0]?.sent) got.runs.unshift(blankRun()); // 받은 사람의 기록에 내 표시가 남지 않게, 고르지 않았으면 내 기록을 연다
+    const { doc, runs } = got, subs = new Map([...got.subs].map(([k, d]) => [k, resolve(d)])); this.hash('#read-' + id); document.title = resolve(doc).title; const fail = () => this.full();
     const keeper = { change: (run, fn) => store.changeRun(id, run, fn).catch(fail), drop: (run) => store.dropRun(id, run.id).catch(fail) };
-    this.show((el) => new Reader(el, resolve(doc), { subs, runs, keeper, multi: true, at, changes, onShow: () => this.present(doc), onSend: (run) => sendBox(resolve(doc), subs, run), onCalendar: (run) => myCalendar(resolve(doc), subs, run) }), this.bar(doc, 'read', () => (this.view.path.length ? this.view.path[0].cur : this.view.cur)));
+    this.show((el) => new Reader(el, resolve(doc), { subs, runs, keeper, multi: true, at, changes, onShow: () => this.present(doc), onSend: async (run) => { await keeper.change(run, () => {}); sendBox(resolve(doc), subs, run, (fn) => this.view instanceof Reader && this.view.change(fn, { whole: true })); }, onCalendar: (run) => myCalendar(resolve(doc), subs, run) }), this.bar(doc, 'read', () => (this.view.path.length ? this.view.path[0].cur : this.view.cur)));
   },
   async edit(id, at = null) {
     const got = await this.load(() => store.loadDoc(id)); if (!got) return; if (!got.doc) return this.lost(got);
@@ -134,7 +137,7 @@ const app = {
   full() { toast(t('save.full')); },
   // 저장소가 열리지 않을 때: 새로 만들고, 바깥 폴더의 백업에서 되살리게 한다
   async rebuild() { if (!(await confirmBox(t('home.rebuild'), t('home.rebuild.tip'), t('home.rebuild.ok'), true))) return; try { await store.startOver(); } catch { /* 아래에서 알린다 */ } await this.home(); if (store.lasting()) this.backup(); else toast(t('home.rebuild.no')); },
-  async store(doc, rev = 0) { try { const r = await store.saveDoc(doc, rev); return !!r.ok; } catch { this.full(); return false; } },
+  async store(doc, rev = 0) { try { const r = await store.saveDoc(doc, rev); if (r.ok) firstBackup(); return !!r.ok; } catch { this.full(); return false; } },
   async create() { const d = blankDoc(); if (await this.store(d)) this.edit(d.id); },
   async adopt(doc) { if (await this.store(doc)) this.edit(doc.id); },
   async copy(doc, open = true) { const c = normalize({ ...structuredClone(doc), id: uid('d'), title: open ? doc.title : doc.title.slice(0, 74) + ' ' + t('copy.of'), edited: new Date().toISOString() }); if (await this.store(c) && open) return this.edit(c.id); },
@@ -143,20 +146,24 @@ const app = {
   async openFile(file) { try { if (file.size > OPEN) throw new Error(t('bad.big')); await this.openText(await file.text(), file.name); } catch (e) { this.badFile(e); } },
   badFile(e) { modal(t('bad.title'), h('p', null, e.message)); },
   async openText(text, name) {
+    if (/\.(md|markdown|txt)$/i.test(name) && text.length > 3e6) throw new Error(t('bad.text.big'));
     if (/\.(md|markdown)$/i.test(name) || (/\.txt$/i.test(name) && looksMd(text))) return this.fromMd(text, name.replace(/\.\w+$/, ''));
     if (/\.txt$/i.test(name)) { const { doc } = textToDoc(text, name.replace(/\.txt$/i, '')); if (!doc.nodes.length) throw new Error(t('bad.text')); return this.adopt(doc); }
     const raw = readJson(text, name); if (raw?.format === PROGRESS) { const r = await this.takeRun(raw); await this.track(); return readResult([r]); }
     if (raw?.format === BACKUP) return pickBox(this, readBackup(raw));
     const { doc, subs, run, files } = unpack(raw), all = [doc, ...subs.values()];
-    const was = await this.get(doc.id); let over = false; if (was && !isExample(doc.id) && plain(was) !== plain(doc)) { const how = await this.ask(was, doc); if (how === 'stop') return; over = how === 'over'; }
+    const had = new Map(); for (const d of all) { const o = await this.get(d.id); if (o) had.set(d.id, o); } const differ = new Set(all.filter((d) => had.has(d.id) && plain(had.get(d.id)) !== plain(d)).map((d) => d.id));
+    const was = had.get(doc.id); let over = false; if (was && !isExample(doc.id) && differ.size) { const kids = [...subs.values()].filter((d) => differ.has(d.id) && !isExample(d.id)).map((d) => [had.get(d.id), d]), how = await this.ask(was, doc, kids); if (how === 'stop') return; over = how === 'over'; }
     await this.takeFiles(files, all);
     // 이미 있는 흐름을 덮어쓰지 않는다. 같은 내용이면 있던 것을 열고, 다르면 따로 하나 더 만든다.
-    const ids = new Map(), fresh = [], pairs = []; let same = false;
-    for (const d of all) { const old = await this.get(d.id); if (old && plain(old) === plain(d)) { if (d === doc) same = true; continue; } if (old && over && !isExample(d.id)) { pairs.push([resolve(old), resolve(d)]); if (!(await this.replace(d))) return; continue; } if (old) { const id = uid('d'); ids.set(d.id, id); d.id = id; if (d === doc) d.title = d.title.slice(0, 70) + ' ' + t('received'); } fresh.push(d); }
-    for (const d of fresh) for (const n of d.nodes) for (const b of n.blocks) if (b.type === 'flow' && ids.has(b.flow)) b.flow = ids.get(b.flow);
-    for (const d of fresh.reverse()) if (!(await this.store(d))) return;
-    if (run) { if (run.subs) for (const [a, b] of ids) if (run.subs[a]) { run.subs[b] = run.subs[a]; delete run.subs[a]; } const runs = same || over ? await store.loadRuns(doc) : []; if (!runs.some((r) => JSON.stringify(r.done) === JSON.stringify(run.done) && r.name === run.name)) await store.changeRun(doc.id, run).catch(() => this.full()); }
-    await this.read(doc.id, null, null, over ? changesOf(pairs, was.edited) : null); toast(same ? t('open.same') : t(over ? 'open.over' : 'open.done', { n: doc.title }));
+    // 하위 흐름이 새 번호를 받으면 그것을 여는 흐름도 새로 두어야 새 하위 흐름으로 이어진다.
+    const apart = (id) => had.has(id) && differ.has(id) && (!over || isExample(id)); for (let more = true; more;) { more = false; for (const d of all) if (had.has(d.id) && !differ.has(d.id) && flowsOf(d).some(apart)) { differ.add(d.id); more = true; } }
+    const ids = new Map(all.filter((d) => apart(d.id)).map((d) => [d.id, uid('d')])), same = !!was && !differ.has(doc.id), fresh = [], swap = [], pairs = [];
+    for (const d of all) { const old = had.get(d.id); if (old && !differ.has(d.id)) continue; if (ids.has(d.id)) { d.id = ids.get(d.id); if (d === doc) d.title = d.title.slice(0, 70) + ' ' + t('received'); } else if (old) { swap.push(d); continue; } fresh.push(d); }
+    for (const d of [...fresh, ...swap]) for (const n of d.nodes) for (const b of n.blocks) if (b.type === 'flow' && ids.has(b.flow)) b.flow = ids.get(b.flow);
+    for (const d of fresh.reverse()) if (!(await this.store(d))) return; for (const d of swap) { pairs.push([resolve(had.get(d.id)), resolve(d)]); if (!(await this.replace(d))) return; }
+    if (run) { if (run.subs) for (const [a, b] of ids) if (run.subs[a]) { run.subs[b] = run.subs[a]; delete run.subs[a]; } const runs = same || over ? await store.loadRuns(doc) : []; if (!runs.some((r) => JSON.stringify(r.done) === JSON.stringify(run.done) && r.name === run.name)) { run.id = uid('r'); await store.changeRun(doc.id, run).catch(() => this.full()); } } // 늘 새 기록으로 넣는다. 파일에 적힌 번호를 믿으면 남의 기록을 덮어쓸 수 있다
+    await this.read(doc.id, null, null, over ? changesOf(pairs, was.edited) : null); toast(same && !over ? t('open.same') : t(over ? 'open.over' : 'open.done', { n: doc.title }));
   },
 
   // 붙은 파일부터 넣는다. 같은 번호에 다른 파일이 이미 있으면 새 번호를 준다. mine 이면 내 백업이라, 파일이 빠져 있어도 이 컴퓨터에 있는 것을 그대로 쓴다
@@ -169,37 +176,39 @@ const app = {
   async state(doc) { const now = await store.loadDoc(doc.id); return now.bad ? 'broken' : !now.doc ? 'gone' : plain(now.doc) === plain(doc) ? 'same' : 'changed'; },
   // 지금 것과 다르면 지금 것을 판 기록에 남긴 뒤에 바꾼다. 하나가 안 돼도 나머지는 한다
   async restore(got, ids, withRuns) {
-    let n = 0, fail = 0, runs = 0; const docs = [...got.docs.values()].filter((d) => ids.has(d.id)); try { await this.takeFiles(got.files, docs, true); } catch (e) { return this.badFile(e); }
+    let n = 0, fail = 0, runs = 0; if (withRuns && await this.runsLost(got)) await keepNow().catch(() => {}); const docs = [...got.docs.values()].filter((d) => ids.has(d.id)); try { await this.takeFiles(got.files, docs, true); } catch (e) { return this.badFile(e); }
     for (const d of docs) { if (isExample(d.id)) d.id = uid('d'); const now = await store.loadDoc(d.id); try { const ok = now.bad ? (await store.saveDoc(d, 0, { force: true })).ok : await this.replace(d); if (ok) n++; else fail++; } catch { fail++; } }
     if (withRuns) for (const [id, l] of got.runs) { const doc = await this.get(id); if (!doc) continue; const subs = await this.subsOf(doc); runs += await store.mergeRuns(id, l.map((r) => normalizeRun(r, doc, subs))).catch(() => { fail++; return 0; }); }
     await this.home(); toast(t(fail ? 'bak.part' : 'bak.done', { n, r: runs, f: fail }));
   },
+  // 백업의 진행 기록이 지금 것을 바꾸는 수
+  async runsLost(got) { let n = 0; for (const [id, l] of got.runs) n += await store.runsLost(id, l); return n; },
   async fromMd(text, name) {
     const r = mdToDoc(text, name.slice(0, 80)); if (!r.doc.nodes.length) throw new Error(t('bad.text')); await this.adopt(r.doc); const l = r.lost, say = [l.image && t('md.image', { n: l.image }), l.table && t('md.table', { n: l.table }), l.html && t('md.html', { n: l.html }), l.cut && t('md.cut', { n: l.cut }), l.extra && t('md.extra', { n: l.extra })].filter(Boolean);
     if (say.length) modal(t('md.title'), [h('p', null, t('md.text')), h('ul.dots', null, say.map((x) => h('li', null, x)))]); else toast(t('md.done', { n: r.doc.nodes.length }));
   },
   // 같은 흐름의 다른 판을 열었다: 바꿀지, 따로 둘지 묻는다
-  ask(old, doc) {
+  ask(old, doc, kids = []) {
     return new Promise((ok) => {
-      let done = 'stop', cmp = null; const d = modal(t('same.title', { n: resolve(old).title }), [h('p', null, t('same.text')), h('div.compare-host')], [btn(t('same.apart'), { onclick: () => { done = 'apart'; d.close(); } }), btn(t('same.over'), { class: 'main', onclick: () => { done = 'over'; d.close(); } })], { wide: true }); d.classList.add('same-box');
+      let done = 'stop', cmp = null; const d = modal(t('same.title', { n: resolve(old).title }), [h('p', null, t('same.text')), kids.length > 0 && h('div.warn', null, h('b', null, t('same.subs')), h('ul', null, kids.map(([a, b]) => h('li', null, resolve(a).title + ': ' + (diffDocs(resolve(a), resolve(b)).list.slice(0, 6).map((c) => `${c.title} (${c.what || t('diff.is.' + c.kind)})`).join(', ') || t('same.subs.look')))))), h('div.compare-host')], [btn(t('same.apart'), { onclick: () => { done = 'apart'; d.close(); } }), btn(t('same.over'), { class: 'main', onclick: () => { done = 'over'; d.close(); } })], { wide: true }); d.classList.add('same-box');
       cmp = new Compare(d.querySelector('.compare-host')); cmp.show(old, doc); d.addEventListener('close', () => { cmp.destroy(); ok(done); });
     });
   },
 
   async exportBox(doc) {
-    const subs = await this.subsOf(doc), every = await store.loadRuns(doc, subs), runs = every.filter((r) => Object.keys(r.done).length || r.name || Object.keys(r.answers).length), warns = review(doc, { has: (id) => subs.has(id) || !flowsOf(doc).includes(id) }), look = resolve(doc), all = [doc, ...subs.values()];
+    const subs = await this.subsOf(doc), every = await store.loadRuns(doc, subs), runs = every.filter(isUsed).sort((a, b) => !!a.sent - !!b.sent), warns = review(doc, { has: (id) => subs.has(id) || !flowsOf(doc).includes(id) }), look = resolve(doc), all = [doc, ...subs.values()];
     // 지난번에 내보낸 판과 견준다. 하위 흐름도는 그때쯤의 판을 찾는다
     const sent = isExample(doc.id) ? [] : (await store.listOlds(doc.id)).filter((o) => o.why === 'sent' && o.doc && plain(o.doc) !== plain(doc)).slice(0, 20), kids = new Map(); for (const d of subs.values()) kids.set(d.id, (await store.listOlds(d.id)).filter((o) => o.why === 'sent' && o.doc));
-    const since = (o) => o && changesOf([[resolve(o.doc), look], ...[...subs.values()].map((d) => { const p = kids.get(d.id).find((x) => Date.parse(x.at) <= Date.parse(o.at) + 6e4); return p && [resolve(p.doc), resolve(d)]; }).filter(Boolean)], o.at);
+    const since = (o) => o && changesOf([[resolve(o.doc), look], ...[...subs.values()].map((d) => { const p = kids.get(d.id).find((x) => Date.parse(x.at) <= Date.parse(o.at) + 6e4); return p && [resolve(p.doc), resolve(d)]; }).filter(Boolean)], o.at, true);
     const tell = h('input', { type: 'checkbox', id: 'with-since', checked: true, onchange: () => say() }), base = h('select', { 'aria-label': t('out.since.base'), onchange: () => say() }, sent.map((o) => h('option', { value: o.no }, whenText(o.at)))), said = h('small', { role: 'status' }), chosen = () => (sent.length && tell.checked ? since(sent.find((o) => String(o.no) === base.value)) : null), say = () => { const c = chosen(); base.hidden = !tell.checked || sent.length < 2; said.textContent = tell.checked ? (c ? t('out.since.n', { n: c.list.length }) : t('diff.nothing')) : ''; };
     const withRun = h('input', { type: 'checkbox', id: 'with-run', onchange: () => { pick.hidden = !withRun.checked || runs.length < 2; } }), pick = h('select', { id: 'which-run', hidden: true, 'aria-label': t('out.whose') }, runs.map((r, i) => h('option', { value: String(i) }, r.name || t('run.noname', { n: i + 1 }))));
     const out = async (kind) => {
       try {
         const run = withRun.checked ? runs[+pick.value || 0] : null; let ok;
-        if (kind === 'guide') { dlg.close(); return this.guide(doc); } if (kind === 'print') { dlg.close(); return printRun(look, every[0]); }
+        if (kind === 'guide') { dlg.close(); return this.guide(doc); } if (kind === 'print') { dlg.close(); return printRun(look, run || undefined); } // 켜지 않았으면 이름과 체크가 종이에도 나오지 않는다
         if (kind === 'png') ok = await saveFile(fileName(look.title, '.png'), await toPng(look));
-        else { const files = await packFiles(all), html = kind === 'html', changes = chosen(), text = html ? toHtml(JSON.parse(document.getElementById('viewer-template').textContent), document.getElementById('fonts').textContent, doc, run, files, { subs, changes, title: look.title }) : JSON.stringify(toPlain(doc, run, files, { subs, changes }), null, 1); ok = await saveFile(fileName(look.title, html ? '.html' : '.hnflow'), text, html ? 'text/html' : 'application/json'); if (ok) for (const d of all) if (!isExample(d.id)) await store.addOld(d, 'sent').catch(() => {}); }
-        if (ok) { dlg.close(); toast(t('out.done')); }
+        else { const files = await packFiles(all), html = kind === 'html', changes = chosen(), text = html ? toHtml(JSON.parse(document.getElementById('viewer-template').textContent), document.getElementById('fonts').textContent, doc, run, files, { subs, changes, title: look.title }) : JSON.stringify(toPlain(doc, run, files, { subs, changes }), null, 1); if (text.length > OPEN || new Blob([text]).size > OPEN) return toast(t('out.big')); ok = await saveFile(fileName(look.title, html ? '.html' : '.hnflow'), text, html ? 'text/html' : 'application/json'); if (ok) for (const d of all) if (!isExample(d.id)) await store.addOld(d, 'sent').catch(() => {}); }
+        if (ok) { dlg.close(); toast(kind === 'png' ? t('out.done') : t(kind === 'html' ? 'out.sent' : 'out.saved', { n: fileName(look.title, kind === 'html' ? '.html' : '.hnflow') })); }
       } catch (e) { toast(saveError(e)); }
     };
     const way = (k, ic) => h('button', { type: 'button', 'data-out': k, onclick: () => out(k) }, icon(ic, 24), h('span', null, h('b', null, t('out.' + k)), h('small', null, t(`out.${k}.tip`))));
@@ -221,7 +230,7 @@ const leave = () => { flush(); const s = app.saver; if (s?.busy && !s.stop) stor
 addEventListener('pagehide', leave); document.addEventListener('visibilitychange', () => { if (document.hidden) leave(); });
 // 창을 닫으러 갈 때도 방금 친 글자까지 저장되게 한다
 addEventListener('blur', flush); document.documentElement.addEventListener('mouseleave', flush);
-document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k' && !document.querySelector('dialog[open],.present')) { e.preventDefault(); app.find(); } });
+document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k' && !document.querySelector('dialog[open],.present,.guide-box')) { e.preventDefault(); app.find(); } });
 // 끌어다 놓은 파일: 고치는 중에 칸 위에 놓으면 붙이고, 흐름 파일이면 연다. 주소를 놓아도 창이 넘어가지 않게 막는다
 addEventListener('dragover', (e) => { if (e.dataTransfer?.types.some((x) => x === 'Files' || x === 'text/uri-list')) e.preventDefault(); });
 addEventListener('drop', (e) => {

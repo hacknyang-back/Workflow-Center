@@ -31,7 +31,7 @@ func TestWebLink(t *testing.T) {
 	if got, ok := webLink("https://ok.example/길"); !ok || !strings.HasPrefix(got, "https://ok.example/") {
 		t.Error(got, ok)
 	}
-	for _, in := range []string{"javascript:alert(1)", "file:///C:/Windows/System32/calc.exe", `\\server\share\a.exe`, "ms-settings:", "https://", "https://u:p@bad.example/", "calc.exe", "https://a.example/" + strings.Repeat("a", 2100)} {
+	for _, in := range []string{"javascript:alert(1)", "file:///C:/Windows/System32/calc.exe", `\\server\share\a.exe`, "ms-settings:", "https://", "https://u:p@bad.example/", "calc.exe", `https://a.example/?a" --x`, "https://a.example/a b", "https://a.example/" + strings.Repeat("a", 2100)} {
 		if got, ok := webLink(in); ok {
 			t.Errorf("%q 를 받았다: %q", in, got)
 		}

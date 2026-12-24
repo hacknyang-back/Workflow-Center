@@ -64,10 +64,10 @@ async function fromOld(got) {
       const old = await s('docs').get(id); if (!old || (old.edited || '') < doc.edited) { const rev = (old?.rev || 0) + 1; await s('docs').put(recOf(doc, rev)); await s('heads').put(headOf(doc, rev)); }
       if (Array.isArray(runs)) { const have = (await s('runs').get(id))?.runs || []; await s('runs').put({ id, runs: [...have, ...runs.filter((r) => !have.some((h) => h.id === r.id))] }); }
     });
-    const back = await loadDoc(id); if (!back.doc) throw new Error('move'); ls.removeItem(P + key); ls.removeItem(P + 'runs.' + id); got.moved++;
+    const back = await loadDoc(id); if (!back.doc) throw new Error('move'); ls.removeItem(P + key); got.moved++; // 진행 기록은 옮긴 뒤에도 남겨 둔다. 내보낸 .html 이 같은 자리를 쓴다
   }
   // 예제에 남긴 진행 기록
-  if (kind === 'disk') for (const key of lsKeys('runs.ex-')) { const id = key.slice(5), runs = readLs(key); await tx(['runs'], 'readwrite', async (s) => { const have = (await s('runs').get(id))?.runs || []; if (Array.isArray(runs)) await s('runs').put({ id, runs: [...have, ...runs.filter((r) => !have.some((h) => h.id === r.id))] }); }); ls.removeItem(P + key); }
+  if (kind === 'disk' && !ls.getItem(P + 'moved')) { for (const key of lsKeys('runs.ex-')) { const id = key.slice(5), runs = readLs(key); await tx(['runs'], 'readwrite', async (s) => { const have = (await s('runs').get(id))?.runs || []; if (Array.isArray(runs)) await s('runs').put({ id, runs: [...have, ...runs.filter((r) => !have.some((h) => h.id === r.id))] }); }); } try { ls.setItem(P + 'moved', '1'); } catch { /* 다음에 다시 옮긴다. 같은 기록은 두 번 들어가지 않는다 */ } }
 }
 // 창이 갑자기 닫혔을 때 적어 둔 마지막 모습을 되살린다
 async function replay(got) {
@@ -104,7 +104,9 @@ export async function saveDoc(doc, rev = 0, { force = false } = {}) {
   let r; try { r = await run(); } catch (e) { if (e?.name !== 'QuotaExceededError' || !(await makeRoom())) throw e; r = await run(); } // 자리가 없으면 오래된 자동 기록부터 비우고 한 번 더
   if (r.ok) { heads.set(doc.id, r.head); tell('doc', doc.id); } return r;
 }
-export async function deleteDoc(id) { await tx(['docs', 'heads', 'runs', 'olds'], 'readwrite', async (s) => { await s('docs').del(id); await s('heads').del(id); await s('runs').del(id); for (const o of await s('olds').of(id)) await s('olds').del(o.no); }); heads.delete(id); dropHot(id); tell('doc', id); }
+// 지운 것을 돌려준다. 그대로 putBack 에 넘기면 진행 기록과 판까지 되살아난다
+export async function deleteDoc(id) { const box = await tx(['docs', 'heads', 'runs', 'olds'], 'readwrite', async (s) => { const box = { id, doc: await s('docs').get(id), head: await s('heads').get(id), runs: await s('runs').get(id), olds: await s('olds').of(id) }; await s('docs').del(id); await s('heads').del(id); await s('runs').del(id); for (const o of await s('olds').of(id)) await s('olds').del(o.no); return box; }); heads.delete(id); dropHot(id); tell('doc', id); return box; }
+export async function putBack(b) { await tx(['docs', 'heads', 'runs', 'olds'], 'readwrite', async (s) => { if (b.doc) await s('docs').put(b.doc); if (b.head) await s('heads').put(b.head); if (b.runs) await s('runs').put(b.runs); for (const o of b.olds) await s('olds').put(o); }); if (b.head) heads.set(b.id, b.head); tell('doc', b.id); }
 async function makeRoom() {
   const list = (await tx(['olds'], 'readonly', (s) => s('olds').all())).filter((o) => o.why === 'auto').sort((a, b) => a.at.localeCompare(b.at)), safes = await tx(['safes'], 'readonly', (s) => s('safes').keys());
   const olds = list.slice(0, Math.ceil(list.length / 2)), spare = safes.slice(0, Math.max(0, safes.length - 1)); if (!olds.length && !spare.length) return false;
@@ -121,18 +123,24 @@ export async function changeRun(docId, run, fn = null) {
     if (at >= 0) { for (const k of ['done', 'seen', 'picks', 'answers']) r[k] ||= {}; if (fn) fn(r); else r = structuredClone(run); } r.edited = new Date().toISOString(); if (at < 0) rec.runs.push(r); else rec.runs[at] = r; await s('runs').put(rec);
   }); tell('runs', docId);
 }
+const HAND = '1971'; // 손으로 넣은 사람의 sent 는 1970 년이다(runfile.js 의 NO_TIME)
+const lacks = (old, run) => Object.keys(old.done || {}).some((k) => !run.done?.[k]) || Object.entries(old.subs || {}).some(([id, p]) => Object.keys(p.done || {}).some((k) => !run.subs?.[id]?.done?.[k]));
+// 받은 파일에는 끝낸 때와 답이 빠져 있을 수 있다. 이미 아는 것은 지우지 않고 잇는다
+function fillIn(next, old) { for (const [p, o] of [[next, old], ...Object.entries(next.subs || {}).map(([id, p]) => [p, old.subs?.[id]])]) { if (!o) continue; for (const k of Object.keys(p.done || {})) if (p.done[k] < HAND && o.done?.[k]) p.done[k] = o.done[k]; if (!old.sent) p.answers = { ...o.answers, ...p.answers }; } }
 // 받은 진행을 넣는다. 같은 사람의 기록(run.id)이 있으면 더 새것만 받아들인다.
 export async function putRun(docId, run, max = 500) {
   const out = await tx(['runs'], 'readwrite', async (s) => {
-    const rec = (await s('runs').get(docId)) || { id: docId, runs: [] }, at = rec.runs.findIndex((r) => r.id === run.id), old = rec.runs[at];
-    if (old?.sent === run.sent) return 'same'; if (old?.sent > run.sent) return 'older'; if (!old && rec.runs.length >= max) return 'full';
-    const next = { ...run, edited: new Date().toISOString() }; if (old) { if (!next.name) next.name = old.name || ''; if (!next.start) next.start = old.start || ''; rec.runs[at] = next; } else rec.runs.push(next); await s('runs').put(rec); return old ? 'newer' : 'new';
+    const rec = (await s('runs').get(docId)) || { id: docId, runs: [] }, same = rec.runs.findIndex((r) => r.id === run.id), at = same >= 0 ? same : rec.runs.findIndex((r) => run.name && r.name === run.name && r.sent && r.sent < HAND && !lacks(r, run)), old = rec.runs[at]; // 관리하는 사람이 이름만 넣어 둔 줄이 있으면 거기에 넣는다
+    if (old?.sent && old.sent === run.sent) return 'same'; if (old?.sent > run.sent || (old && !old.sent && (old.edited || '') > run.sent && lacks(old, run))) return 'older'; if (!old && rec.runs.length >= max) return 'full';
+    const next = { ...structuredClone(run), edited: new Date().toISOString() }; if (old) { fillIn(next, old); if (!next.name) next.name = old.name || ''; if (!next.start) next.start = old.start || ''; rec.runs[at] = next; } else rec.runs.push(next); await s('runs').put(rec); return old ? 'newer' : 'new';
   }); tell('runs', docId); return out;
 }
 // 백업에서 되살린 진행 기록을 넣는다. 지금 있는 기록이 더 새것이면 그대로 둔다.
 export async function mergeRuns(docId, runs) {
   let n = 0; await tx(['runs'], 'readwrite', async (s) => { const rec = (await s('runs').get(docId)) || { id: docId, runs: [] }; n = 0; for (const r of runs) { const at = rec.runs.findIndex((x) => x.id === r.id); if (at < 0) { if (rec.runs.length >= 500) break; rec.runs.push(r); n++; } else if ((rec.runs[at].edited || '') < (r.edited || '')) { rec.runs[at] = r; n++; } } if (n) await s('runs').put(rec); }); if (n) tell('runs', docId); return n;
 }
+// 백업에서 되살리면 지금 있는 기록 가운데 몇 개가 바뀌는가
+export async function runsLost(docId, runs) { const have = (await tx(['runs'], 'readonly', (s) => s('runs').get(docId)))?.runs || []; return runs.filter((r) => have.some((x) => x.id === r.id && (x.edited || '') < (r.edited || '') && JSON.stringify(x.done) !== JSON.stringify(r.done))).length; }
 export async function dropRun(docId, runId) { await tx(['runs'], 'readwrite', async (s) => { const rec = await s('runs').get(docId); if (rec) { rec.runs = rec.runs.filter((r) => r.id !== runId); await s('runs').put(rec); } }); tell('runs', docId); }
 
 // ── 판 기록 ── why: auto 저절로, named 이름 붙임, sent 내보냄, back 되돌리기 직전, clash 다른 창과 겹침
@@ -152,8 +160,12 @@ export const allOlds = () => tx(['olds'], 'readonly', (s) => s('olds').all());
 // ── 자동 백업 ──
 export const listSafes = () => tx(['safes'], 'readonly', (s) => s('safes').all());
 // 하루에 하나만 남긴다. 같은 날 여러 번 만들어도 지난 날의 백업이 밀려나지 않는다.
+// 날마다 하나씩 keep 일 치. both 면 그날 것을 밀어내지 않고 함께 두되, 하루에 여섯 개까지만 둔다(그날의 첫 것은 늘 남긴다)
 export async function addSafe(rec, keep = 7, both = false) {
-  const day = (x) => new Date(x.at).toDateString(); await tx(['safes'], 'readwrite', async (s) => { const no = await s('safes').put(rec), all = (await s('safes').all()).sort((a, b) => a.at.localeCompare(b.at)), rest = all.filter((x) => x.no !== no && (both || day(x) !== day(rec))); for (const x of all) if (x.no !== no && ((!both && day(x) === day(rec)) || rest.indexOf(x) < rest.length - keep + 1)) await s('safes').del(x.no); });
+  const day = (x) => new Date(x.at).toDateString(); await tx(['safes'], 'readwrite', async (s) => {
+    const no = await s('safes').put(rec), all = (await s('safes').all()).filter((x) => x.no !== no).sort((a, b) => a.at.localeCompare(b.at)), mine = all.filter((x) => day(x) === day(rec)), rest = all.filter((x) => day(x) !== day(rec)), days = [...new Set(rest.map(day))], old = new Set(days.slice(0, Math.max(0, days.length - keep + 1)));
+    for (const x of both ? mine.slice(1, Math.max(1, mine.length - 4)) : mine) await s('safes').del(x.no); for (const x of rest) if (old.has(day(x))) await s('safes').del(x.no);
+  });
 }
 export async function startOver() { try { db?.close(); } catch { /* 닫혀 있음 */ } await wrap(indexedDB.deleteDatabase(DB)); broken = false; return openStore(); }
 

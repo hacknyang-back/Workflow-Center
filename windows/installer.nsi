@@ -31,6 +31,15 @@ Section
   Delete "$INSTDIR\HackNyang-WFC-Guide.exe"
   Delete "$SMPROGRAMS\HackNyang WFC 가이드.lnk"
   Delete "$DESKTOP\HackNyang WFC 가이드.lnk"
+  ; 켜져 있으면 바꿀 수 없다. 옛 프로그램이 남은 채 새 판으로 적히지 않게 멈춘다
+  again:
+  ClearErrors
+  Delete "$INSTDIR\${NAME}.exe"
+  IfErrors 0 ready
+  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "${TITLE}가 켜져 있습니다. 창을 닫고 다시 시도해 주세요." /SD IDCANCEL IDRETRY again
+  SetErrorLevel 2
+  Abort
+  ready:
   File "..\dist\${NAME}.exe"
   File /oname=THIRD-PARTY.txt "..\THIRD-PARTY.txt"
   WriteUninstaller "$INSTDIR\uninstall.exe"

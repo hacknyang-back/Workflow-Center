@@ -19,8 +19,8 @@ export async function makeBackup({ files = false } = {}) {
 // 받은 백업도 남이 만든 파일로 여긴다. 흐름은 하나하나 normalize 를 거치고, 진행 기록은 넣을 때 흐름에 맞춰 다시 거른다.
 export function readBackup(raw) {
   if (!raw || typeof raw !== 'object' || raw.format !== BACKUP || !Array.isArray(raw.docs)) throw new Error(t('bak.not')); if (!(raw.v <= 1)) throw new Error(t('bad.newer'));
-  const docs = new Map(), runs = new Map(); let bad = 0; for (const x of raw.docs.slice(0, MOST)) try { const d = stamp(normalize(x)); docs.set(d.id, d); } catch { bad++; }
-  if (Array.isArray(raw.runs)) for (const r of raw.runs.slice(0, MOST)) if (r && typeof r.id === 'string' && Array.isArray(r.runs)) runs.set(r.id, r.runs.filter((x) => x && typeof x === 'object').slice(0, 500));
+  const docs = new Map(), runs = new Map(), soon = new Date().toISOString(); let bad = 0; for (const x of raw.docs.slice(0, MOST)) try { const d = stamp(normalize(x)); docs.set(d.id, d); } catch { bad++; }
+  if (Array.isArray(raw.runs)) for (const r of raw.runs.slice(0, MOST)) if (r && typeof r.id === 'string' && Array.isArray(r.runs)) runs.set(r.id, r.runs.filter((x) => x && typeof x === 'object').slice(0, 500).map((x) => (typeof x.edited === 'string' && x.edited > soon ? { ...x, edited: soon } : x))); // 앞날의 시각이 적혀 있으면 지금 기록보다 늘 새것이 된다
   const made = typeof raw.made === 'string' && !Number.isNaN(Date.parse(raw.made)) ? raw.made : ''; return { made, docs, runs, bad, files: fromBase64(raw.files, [...docs.values()]), left: Number.isInteger(raw.left) && raw.left > 0 ? raw.left : 0 };
 }
 const squeeze = async (text) => (self.CompressionStream ? new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()) : text);
@@ -30,11 +30,13 @@ const loosen = async (v) => (typeof v === 'string' ? v : new Response(new Blob([
 // 깨졌거나 비어 있을 때 만들면 멀쩡한 백업이 하루에 하나씩 밀려난다.
 let doing = null, last = 0;
 export const autoBackup = (force = false) => (doing ||= run(force).finally(() => { doing = null; }));
-async function run(force) {
+// 되살리기 바로 앞의 모습을 남긴다. 그날의 백업을 밀어내지 않는다
+export const keepNow = () => (doing || Promise.resolve()).catch(() => {}).then(() => run(true, true));
+async function run(force, both = false) {
   if (!store.lasting() || (!force && Date.now() - last < SOON)) return 'soon'; last = Date.now();
   const b = await makeBackup(); if (b.bad) return 'bad'; const now = (await store.listSafes()).sort((x, y) => x.at.localeCompare(y.at)).pop(), same = now?.sum === b.sum;
   if (!b.docs && (!b.runs || now?.docs)) return 'empty'; // 흐름이 모두 사라졌다. 저장소가 잘못된 것일 수 있어 지난 백업을 그대로 둔다
-  if (!same) await store.addSafe({ at: b.made, docs: b.docs, runs: b.runs, sum: b.sum, files: b.files, gz: await squeeze(b.text), size: b.text.length }, KEEP, now && b.docs < now.docs / 2); // 흐름이 갑자기 반보다 적어졌으면 오늘 것도 밀어내지 않는다
+  if (!same) await store.addSafe({ at: b.made, docs: b.docs, runs: b.runs, sum: b.sum, files: b.files, gz: await squeeze(b.text), size: b.text.length }, KEEP, both || (now && b.docs < now.docs)); // 흐름이 줄었으면 지운 것이 든 오늘 백업을 밀어내지 않는다
   if (self.hnBackup && (!same || force || !(await outside()).length)) { const why = await self.hnBackup((await makeBackup({ files: true })).text); if (why) throw new Error(why); }
   return same ? 'same' : 'made';
 }

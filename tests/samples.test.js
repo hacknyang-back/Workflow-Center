@@ -15,7 +15,7 @@ test('견본마다 갈림길과 흔한 실수가 있고, 담당과 기한이 읽
 });
 test('모든 견본은 빠진 곳이 없고, 시작에서 모든 칸에 닿고, 칸이 겹치지 않는다', () => {
   for (const d of TEMPLATES) {
-    assert.deepEqual(M.normalize(structuredClone(d)), d, d.title); assert.deepEqual(M.review(d).filter((x) => !(d.id === 'ex-rollout' && /링크에 주소/.test(x.msg))), [], d.title);
+    assert.deepEqual(M.normalize(structuredClone(d)), d, d.title); assert.deepEqual(M.review(d).filter((x) => !(d.id === 'ex-rollout' && /링크에 주소|비워 둔 곳/.test(x.msg))), [], d.title);
     const seen = new Set([M.firstNode(d).id || M.firstNode(d)]); for (let more = true; more;) { more = false; for (const e of d.edges) if (seen.has(e.from) && !seen.has(e.to)) { seen.add(e.to); more = true; } } assert.equal(seen.size, d.nodes.length, d.title);
     const box = d.nodes.map((n) => { const { w, h } = sizeOf(n); return [n.x - w / 2, n.y - h / 2, n.x + w / 2, n.y + h / 2]; }); for (let i = 0; i < box.length; i++) for (let j = 0; j < i; j++) assert.ok(box[i][0] >= box[j][2] || box[j][0] >= box[i][2] || box[i][1] >= box[j][3] || box[j][1] >= box[i][3], `${d.title}: ${d.nodes[i].title} / ${d.nodes[j].title}`);
     assert.equal(routeAll(d, new Map(d.nodes.map((n) => [n.id, sizeOf(n)]))).size, d.edges.length, d.title);

@@ -56,7 +56,7 @@ func withExt(path, ext string) string {
 // 흐름 안의 주소는 http 와 https 만 기본 브라우저로 넘긴다.
 func webLink(raw string) (string, bool) {
 	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil || len(raw) > 2000 {
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil || len(raw) > 2000 || strings.ContainsAny(raw, "\"<> \t\r\n") {
 		return "", false
 	}
 	return u.String(), true

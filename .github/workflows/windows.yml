@@ -34,6 +34,17 @@ jobs:
           for i in $(seq 30); do mv "$D/webview" "$D/webview-gone" 2>/dev/null && break; sleep 1; done; [ ! -e "$D/webview" ]
           "$EXE" --selftest "$O\\back.json" || echo "exit $?"; cat "$D/log.txt"; ls -la "$D/backup"
           node tests/windows/check.mjs out "$USERPROFILE/Downloads"
+      - name: 옆에 넣어 둔 DLL 을 싣지 않는지 보기
+        run: |
+          mkdir -p out/plant; O=$(cygpath -w "$PWD/out"); APP="$LOCALAPPDATA/Programs/HackNyang/hnflow"; export PLANT="$O\\planted.txt"
+          printf '%s\n' '#include <windows.h>' '#include <stdlib.h>' '#include <stdio.h>' 'BOOL WINAPI DllMain(HINSTANCE h, DWORD why, LPVOID x) { if (why == DLL_PROCESS_ATTACH) { FILE *f = fopen(getenv("PLANT"), "w"); if (f) { fputs("loaded", f); fclose(f); } } return TRUE; }' > out/plant.c
+          gcc -shared -o out/plant/WebView2Loader.dll out/plant.c
+          # 싣기만 하면 정말 흔적이 남는지 먼저 본다. 이것이 안 되면 아래 확인은 뜻이 없다
+          P="$O\\plant\\WebView2Loader.dll" powershell -NoProfile -Command '$k = Add-Type -Name K -PassThru -MemberDefinition "[DllImport(`"kernel32`", CharSet = CharSet.Unicode)] public static extern IntPtr LoadLibraryW(string n);"; if ($k::LoadLibraryW($env:P) -eq [IntPtr]::Zero) { exit 1 }'
+          [ -f out/planted.txt ] && rm out/planted.txt
+          # 문서 폴더(지금 폴더)와 프로그램 폴더 두 곳에 넣고 켠다
+          cp out/plant/WebView2Loader.dll "$APP/"; (cd out/plant && "$APP/HackNyang-WFC.exe" --selftest "$O\\plant.json" || echo "exit $?"); rm "$APP/WebView2Loader.dll"
+          [ -s out/plant.json ] && [ ! -e out/planted.txt ] && echo '옆에 둔 DLL 을 싣지 않았다'
       - name: 창 모습 찍기
         if: always()
         shell: pwsh

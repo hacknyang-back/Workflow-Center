@@ -18,7 +18,7 @@ export function toPlain(doc, run = null, files = null, { subs = null, changes = 
   if (run) { const { id, edited, ...r } = normalizeRun(run, out, kids); out.run = r; }
   if (some(files)) out.files = files;
   if (kids.size) out.subs = Object.fromEntries(kids);
-  if (changes?.list.length) { out.changes = changes; if (out.v < 3) out.v = 3; }
+  if (changes?.list.length) out.changes = changes; // 0.2.0 은 모르는 칸을 버리므로 v 를 올리지 않아도 된다
   return out;
 }
 export async function packFiles(docs) { const out = {}; for (const id of new Set([docs].flat().flatMap(fileIds))) { const b = await getFile(id); if (b) out[id] = await toBase64(b); } return out; }
@@ -42,8 +42,10 @@ export function unpack(data) {
 export function readJson(source, name = '') {
   let raw = source;
   if (/^\s*</.test(source)) {
-    const at = source.search(/<script\b[^>]*\bid="flow-data"/i), from = at < 0 ? -1 : source.indexOf('>', at) + 1, to = source.indexOf('</script>', from);
-    if (at < 0 || to < 0) throw new Error(t('bad.page')); raw = source.slice(from, to);
+    // 우리가 만든 파일에는 이 표시가 하나뿐이다. 태그 전체를 정규식으로 찾으면 태그만 가득한 글에서 몹시 느려진다
+    let at = -1; for (let i = source.indexOf('id="flow-data"'), n = 0; i >= 0 && n < 100; i = source.indexOf('id="flow-data"', i + 1), n++) { const open = source.lastIndexOf('<', i); if (i - open < 300 && /^<script\s[^>]*$/i.test(source.slice(open, i))) { at = i; break; } }
+    const from = at < 0 ? -1 : source.indexOf('>', at) + 1, to = at < 0 ? -1 : source.indexOf('</script>', from);
+    if (at < 0 || !from || to < 0) throw new Error(t('bad.page')); raw = source.slice(from, to);
   }
   try { return JSON.parse(raw); } catch { throw new Error(t('bad.broken', { n: name || t('bad.this') })); }
 }

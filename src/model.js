@@ -24,7 +24,7 @@ export const uid = (p = 'x') => p + Date.now().toString(36) + (seq++).toString(3
 const BAD = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g;
 const str = (v, max, multi = false) => {
   if (typeof v !== 'string') return '';
-  let s = v.replace(/\r\n?/g, '\n').replace(BAD, '');
+  let s = v.slice(0, max * 4 + 100).replace(/\r\n?/g, '\n').replace(BAD, ''); // 먼저 자른다. 끝없이 긴 글로 화면을 멈추게 할 수 없다
   if (!multi) s = s.replace(/\s*\n\s*/g, ' ');
   return s.slice(0, max);
 };
@@ -147,7 +147,8 @@ export function review(doc, { has = null } = {}) {
   for (const n of real) {
     const o = net.out.get(n.id);
     if (!n.title.trim()) add(n, 'rev.notitle');
-    if (real.length > 1 && !o.length && !net.into.get(n.id)) add(n, 'rev.alone'); else if (!reach.has(n.id)) add(n, 'rev.unreached'); else if (n.kind === 'start' && n !== first) add(n, 'rev.starts');
+    if (real.length > 1 && !o.length && !net.into.get(n.id)) add(n, 'rev.alone'); else if (!reach.has(n.id)) add(n, 'rev.unreached'); else if (n.kind === 'start' && n !== first) add(n, 'rev.starts'); else if (n !== first && !net.into.get(n.id)) add(n, 'rev.noway');
+    if ([n.title, n.sub, ...n.blocks.flatMap((b) => [b.type === 'text' && b.text, b.title, ...(b.tasks || []).map((x) => x.text)])].some((s) => s && /[○◯]{2,}|○월/.test(s)) || n.blocks.some((b) => /본보기입니다/.test(b.text || ''))) add(n, 'rev.blank');
     if (n.kind === 'branch' && o.length < 2) add(n, 'rev.ways');
     if (n.kind === 'branch' && o.length > 1 && o.some((e) => !e.label.trim())) add(n, 'rev.wayname');
     for (const b of n.blocks) {
@@ -165,6 +166,9 @@ export { usedVars };
 // 하위 흐름의 기록은 subs 에 흐름 id 별로 따로 둔다.
 const blankPart = () => ({ done: {}, seen: {}, picks: {}, answers: {} });
 export const blankRun = (name = '') => ({ id: uid('r'), name, start: '', ...blankPart() });
+const worked = (p) => ['done', 'answers', 'stuck'].some((k) => p[k] && Object.keys(p[k]).length > 0);
+// 적힌 것이 있는 기록인가. 하위 흐름에서만 한 일도 친다
+export const isUsed = (r) => !!(r.name || r.start || r.sent) || worked(r) || Object.values(r.subs || {}).some(worked);
 export const partOf = (run, id, rootId) => (id === rootId ? run : ((run.subs ||= {})[id] ||= blankPart()));
 function normalizePart(raw, doc, run) {
   const r = obj(raw), done = obj(r.done), seen = obj(r.seen), picks = obj(r.picks), answers = obj(r.answers), stuck = obj(r.stuck), net = links(doc); let lost = 0;
@@ -197,19 +201,26 @@ export function walk(doc, run, subs = null) {
   const go = (d, part, path) => { for (const n of activeNodes(d, part.picks)) { out.push({ doc: d, node: n, part, path }); for (const b of n.blocks) { const s = b.type === 'flow' && subs?.get(b.flow); if (s && !seen.has(s.id)) { seen.add(s.id); go(s, run.subs?.[s.id] || blankPart(), [...path, n]); } } } };
   go(doc, run, []); return out;
 }
+// 고르지 않은 갈림길 가운데 한쪽 길에만 있는 칸들. 그 길로 갈지 아직 모르므로 늦었다고 하지 않는다.
+const unsureOf = new WeakMap();
+export function unsure(doc, picks = {}) {
+  const key = JSON.stringify(picks); let m = unsureOf.get(doc); if (!m) unsureOf.set(doc, (m = new Map())); if (m.has(key)) return m.get(key); if (m.size > 200) m.clear();
+  const act = activeNodes(doc, picks), out = new Set(); for (const b of act) { const ways = b.kind === 'branch' ? outs(doc, b.id) : []; if (ways.length < 2 || ways.some((e) => e.id === picks[b.id])) continue; const seen = ways.slice(0, 12).map((e) => new Set(activeNodes(doc, { ...picks, [b.id]: e.id }).map((n) => n.id))); for (const n of act) if (seen.some((s) => !s.has(n.id))) out.add(n.id); }
+  m.set(key, out); return out;
+}
 export function progress(doc, run, today = dayKey(new Date()), subs = null) {
   const steps = walk(doc, run, subs), list = [], stuck = [];
   for (const s of steps) { for (const x of tasksOf(s.node)) if (x.text.trim()) { const d = dueDate(run.start, x.due); list.push({ ...s, task: x, done: s.part.done[x.id] || '', day: d ? dayKey(d) : '' }); } if (s.part.stuck?.[s.node.id]) stuck.push({ ...s, ...s.part.stuck[s.node.id] }); }
-  const done = list.filter((x) => x.done), open = list.filter((x) => !x.done), late = open.filter((x) => x.day && x.day < today), now = open.filter((x) => x.day === today);
+  const done = list.filter((x) => x.done), open = list.filter((x) => !x.done), due = open.filter((x) => x.day && x.day <= today), sure = due.filter((x) => !unsure(x.doc, x.part.picks).has(x.node.id)), late = sure.filter((x) => x.day < today), now = sure.filter((x) => x.day === today);
   // 지금 하고 있는 칸: 할 일이 남은 첫 칸, 할 일이 없으면 아직 보지 않은 첫 단계
   const at = open[0]?.node || (list.length ? null : steps.find((s) => s.node.kind === 'step' && !s.part.seen[s.node.id])?.node) || null;
-  return { total: list.length, done: done.length, late: late.length, today: now.length, pct: list.length ? Math.round((done.length / list.length) * 100) : 0, lateList: late, todayList: now, list, stuck, at };
+  return { total: list.length, done: done.length, late: late.length, today: now.length, pct: list.length ? Math.round((done.length / list.length) * 100) : 0, lateList: late, todayList: now, unsure: due.length - sure.length, dated: open.some((x) => x.task.due != null), list, stuck, at };
 }
 
 // ── 날짜 ──
 export function parseDay(s) { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ''); if (!m) return null; const d = new Date(+m[1], +m[2] - 1, +m[3]); return d.getMonth() === +m[2] - 1 && d.getDate() === +m[3] ? d : null; }
 export const dueLabel = (n) => (n == null ? '' : n === 0 ? 'D-day' : n < 0 ? 'D' + n : 'D+' + n);
-export function parseDue(s) { const x = String(s || '').trim().replace(/\s/g, ''); if (/^d-?day$/i.test(x) || /^d[+-]?0$/i.test(x)) return 0; const m = /^d([+-]\d{1,3})$/i.exec(x), n = m ? parseInt(m[1], 10) : null; return n != null && Math.abs(n) <= 365 ? n : null; }
+export function parseDue(s) { const x = String(s || '').trim().replace(/\s/g, ''); if (/^d-?day$/i.test(x) || /^d[+-]?0$/i.test(x)) return 0; if (/^(당일|시작일|첫날)$/.test(x)) return 0; const m = /^(?:d)?([+-]\d{1,3})$/i.exec(x), w = /^(\d{1,3})일?(뒤|후|이내|전)$/.exec(x), n = m ? parseInt(m[1], 10) : w ? (w[2] === '전' ? -w[1] : +w[1]) : null; return n != null && Math.abs(n) <= 365 ? n : null; }
 export function dueDate(start, n) { const d = parseDay(start); if (!d || n == null) return null; d.setDate(d.getDate() + n); return d; }
 const two = (n) => String(n).padStart(2, '0');
 export const dayKey = (d) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;

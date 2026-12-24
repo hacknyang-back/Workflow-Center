@@ -14,4 +14,4 @@ export default flow('ex-breach', '침해 사고 대응', '누군가 들어온 �
   ['boss', 'step', '보고하고 고칠 일 정하기', { sub: '경영진', icon: 'chart', color: 'gray', text: '시간 순서, 피해 범위, 한 일, 남은 위험을 적습니다. 확인된 사실과 추정을 나누어 씁니다.', tasks: ['시간 순서로 보고서 쓰기|지휘|D+14', '다시 막을 일에 담당, 예산, 날짜 붙이기|경영진|D+14'] }],
   ['no', 'step', '아니었던 까닭 남기기', { sub: '보안관제', icon: 'doc', color: 'gray', text: '같은 알림이 또 오면 이 기록이 시간을 줄여 줍니다. 규칙을 고칠 때는 이번 경우만 빼고, 규칙 전체를 끄지 않습니다.', tasks: ['정상이라고 본 근거 적기|관제|D-day', '이번 경우만 빼도록 규칙 다듬기|관제|D+3'] }],
   ['e', 'end', '끝'],
-], ['s > check > real', 'real > team : 맞음, 의심', 'real > no : 정상 작업', 'team > stop > proof > report > leak', 'leak > privacy : 나감, 가능성 있음', 'leak > fix : 안 나감', 'privacy > fix > watch > boss > e', 'no > e']);
+], ['s > check > real', 'real > team : 맞음, 의심', 'real > no : 정상 작업', 'team > stop > proof > report > leak', 'leak > privacy : 나감, 의심', 'leak > fix : 안 나감', 'privacy > fix > watch > boss > e', 'no > e']);

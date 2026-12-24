@@ -19,10 +19,10 @@ try {
   const find = () => { if (!document.querySelector('.find-box')) findBox(async () => [doc, ...subs.values()], (id, node) => { if (view.path.length) view.exit(0); if (id !== doc.id) view.enter(id); if (node) view.go(node); }); };
   const start = () => {
     view?.destroy(); document.title = doc.title; let runs = loadRuns(doc, subs); if (!runs.length && got.run) runs = [got.run]; const host = h('main.host');
-    root.replaceChildren(h('header.bar', null, h('strong.dt', null, doc.title), h('div.sp'), btn(t('show.name'), { class: 'wide-only', onclick: () => present(view.path.length ? null : view.cur) }, 'show'), menuBtn(t('more'), () => [['show', t('show.name'), () => present(view.path.length ? null : view.cur)], ['find', t('find'), find, 'Ctrl+K'], ['look', t('look.title'), () => settingsBox({ onLang: start })]])), host);
+    root.replaceChildren(h('header.bar', null, h('strong.dt', null, doc.title), h('div.sp'), menuBtn(t('more'), () => [['show', t('show.name'), () => present(view.path.length ? null : view.cur)], ['find', t('find'), find, 'Ctrl+K'], ['look', t('look.title'), () => settingsBox({ onLang: start })]])), host);
     const keep = (_, rest) => saveRuns(doc, rest);
-    view = new Reader(host, doc, { subs, runs, keeper: { change: (run, fn, all) => saveRuns(doc, all), drop: keep }, changes: got.changes, onShow: () => present(null), onSend: (run) => sendBox(doc, subs, run), onCalendar: (run) => myCalendar(doc, subs, run) });
+    view = new Reader(host, doc, { subs, runs, keeper: { change: (run, fn, all) => saveRuns(doc, all), drop: keep }, changes: got.changes, onSend: (run) => { saveRuns(doc, view.runs.includes(run) ? view.runs : [run, ...view.runs]); sendBox(doc, subs, run, (fn) => view.change(fn, { whole: true })); }, /* 번호를 남겨, 다시 보내도 같은 사람의 기록이 되게 한다 */ onCalendar: (run) => myCalendar(doc, subs, run) });
   };
-  start(); addEventListener('storage', (e) => { if (e.key === 'hnflow.runs.' + doc.id) view.sync(loadRuns(doc, subs)); });
-  document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && !document.querySelector('dialog[open],.present')) { e.preventDefault(); find(); } });
+  start(); addEventListener('pagehide', () => view.flush()); addEventListener('storage', (e) => { if (e.key === 'hnflow.runs.' + doc.id) view.sync(loadRuns(doc, subs)); });
+  document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && !document.querySelector('dialog[open],.present,.guide-box')) { e.preventDefault(); find(); } });
 } catch (e) { root.replaceChildren(h('p.broken', null, t('viewer.bad', { e: e.message }))); }

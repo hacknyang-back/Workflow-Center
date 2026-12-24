@@ -51,10 +51,10 @@ func readOpened(args []string) (*opened, error) {
 		return nil, fmt.Errorf("파일을 열 수 없습니다.\n%s", args[0])
 	}
 	defer f.Close()
-	const max = 40 << 20 // 붙은 파일 20MB 를 글로 바꾸면 27MB 쯤 된다
+	const max = 60e6 // 화면에서 열고 내보내는 한도(app.js 의 OPEN)와 같다
 	b, err := io.ReadAll(io.LimitReader(f, max+1))
 	if err != nil || len(b) > max {
-		return nil, fmt.Errorf("파일을 읽을 수 없습니다. 40MB까지 열 수 있습니다.\n%s", args[0])
+		return nil, fmt.Errorf("파일을 읽을 수 없습니다. 60MB까지 열 수 있습니다.\n%s", args[0])
 	}
 	return &opened{filepath.Base(args[0]), strings.TrimPrefix(string(b), "\ufeff")}, nil
 }
@@ -78,7 +78,7 @@ type openFileName struct {
 	reserved2, flagsEx        uint32
 }
 
-// 저장할 곳은 늘 사람이 고른다. 화면이 혼자 파일을 쓸 수는 없다.
+// 흐름과 표처럼 글로 된 파일은 저장할 곳을 늘 사람이 고른다(그림과 첨부는 WebView2 가 내려받기 폴더에 둔다).
 func askSave(hwnd uintptr, name string) string {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -123,6 +123,11 @@ func windowSize() (uint, uint) {
 }
 
 func main() {
+	// 문서가 든 폴더나 프로그램 옆에 누가 넣어 둔 DLL 을 싣지 않는다. go-webview2 는 WebView2Loader.dll 을 이름만으로 찾고,
+	// 없으면 안에 든 것을 쓴다. 다른 무엇보다 먼저 찾는 곳을 System32 하나로 줄인다.
+	if err := windows.SetDefaultDllDirectories(windows.LOAD_LIBRARY_SEARCH_SYSTEM32); err != nil {
+		os.Exit(1)
+	}
 	runtime.LockOSThread()
 	args, report, pick := os.Args[1:], "", askSave
 	if len(args) >= 2 && args[0] == "--selftest" { // 진짜 Windows 에서 화면이 뜨고 열리고 저장되는지 스스로 확인한다

@@ -3,10 +3,11 @@ import { h, put, btn, iconBtn, icon, modal, toast, confirmBox, dayInput } from '
 import { rowOf, peopleCsv, tasksCsv } from './table.js';
 import { saveCalendar } from './sendbox.js';
 import { fileName, saveFile, saveError } from './share.js';
-import { blankRun, dayKey, parseDay, shortDay } from './model.js';
+import { blankRun, dayKey, parseDay, shortDay, isUsed } from './model.js';
+import { NO_TIME } from './runfile.js';
 import { compare, t } from './i18n.js';
 
-const real = (r) => r.name || r.start || r.sent || Object.keys(r.done).length || r.stuck;
+const got = (run) => run.sent > '1971'; // 손으로 넣은 사람은 아직 받은 것이 없다
 export class Track {
   // data.load() 는 [{ doc, subs, runs }] 를 준다
   constructor(root, app, data, { flow = '' } = {}) {
@@ -19,14 +20,14 @@ export class Track {
   }
   destroy() { this.gone = true; this.el.remove(); }
   async reload() { const sets = await this.data.load(); if (this.gone) return; this.sets = sets; this.draw(); }
-  rows() { const today = dayKey(new Date()); return this.sets.flatMap(({ doc, subs, runs }) => runs.filter(real).map((run) => rowOf(doc, run, subs, today))); }
+  rows() { const today = dayKey(new Date()); return this.sets.flatMap(({ doc, subs, runs }) => runs.filter(isUsed).map((run) => rowOf(doc, run, subs, today))); }
   static is = { late: (r) => r.p.late > 0, today: (r) => r.p.today > 0, stuck: (r) => r.p.stuck.length > 0, done: (r) => r.p.total > 0 && r.p.done === r.p.total };
   list() {
     const f = Track.is[this.state], urgent = (r) => (r.p.stuck.length ? 4 : 0) + (r.p.late ? 2 : 0) + (r.p.today ? 1 : 0);
     return this.rows().filter((r) => (!this.flow || r.doc.id === this.flow) && (!f || f(r)) && (!this.q || (r.run.name + '\n' + r.doc.title).toLowerCase().includes(this.q))).sort((a, b) => urgent(b) - urgent(a) || b.p.late - a.p.late || compare(a.run.name, b.run.name));
   }
   draw() {
-    const all = this.rows(), used = this.sets.filter((s) => s.runs.some(real)), scope = all.filter((r) => !this.flow || r.doc.id === this.flow), l = this.list(), active = document.activeElement?.dataset?.k;
+    const all = this.rows(), used = this.sets.filter((s) => s.runs.some(isUsed)), scope = all.filter((r) => !this.flow || r.doc.id === this.flow), l = this.list(), active = document.activeElement?.dataset?.k;
     if (this.flow && !used.some((s) => s.doc.id === this.flow)) used.push(...this.sets.filter((s) => s.doc.id === this.flow));
     put(this.pickFlow, h('option', { value: '' }, t('track.allflows')), used.map((s) => h('option', { value: s.doc.id, selected: s.doc.id === this.flow }, s.doc.title)));
     put(this.tabs, ['', 'late', 'today', 'stuck', 'done'].map((k) => h('button', { type: 'button', 'data-k': 'tab-' + k, 'aria-pressed': String(this.state === k), onclick: () => { this.state = k; this.draw(); } }, t(k ? 'state.' + k : 'all') + ' ' + (k ? scope.filter(Track.is[k]).length : scope.length))));
@@ -42,18 +43,18 @@ export class Track {
         td(1, '', dayInput({ value: run.start, 'aria-label': t('track.startof', { n: name }) }, (v) => { this.app.changeRun(doc.id, run, (x) => { x.start = v; }).then(() => this.reload()); })),
         td(2, 'nums', h('div.meter', null, h('span', null, all && icon('check', 15), t('track.done', { a: p.done, b: p.total })), h('i', { style: { '--p': p.pct + '%' } }))),
         td(3, '', all ? h('b.good', null, t('state.done')) : p.at ? p.at.title || t('node.untitled') : h('span.dim', null, t('track.zero'))),
-        td(4, '', items(p.lateList, 'late', (n) => t('meter.late', { n }))), td(5, '', items(p.todayList, 'now', (n) => t('meter.today', { n }))),
+        td(4, '', !run.start && p.dated ? h('span.dim', null, t('track.nostart')) : items(p.lateList, 'late', (n) => t('meter.late', { n })), p.unsure > 0 && h('small.dim', null, t('track.unsure'))), td(5, '', items(p.todayList, 'now', (n) => t('meter.today', { n }))),
         td(6, '', p.stuck.length ? h('ul.why-list', null, p.stuck.map((x) => h('li', null, icon('stuck', 15), h('span', null, h('b', null, x.node.title), ' ' + x.why)))) : h('span.dim', null, t('track.zero'))),
-        td(7, 'last', h('small', null, run.sent ? t('track.sent', { d: shortDay(new Date(run.sent)) }) : t('track.local')), iconBtn('trash', t('track.del', { n: name }), { onclick: async () => { if (await confirmBox(t('track.del.title'), t('track.del.text', { n: name, d: doc.title }), t('ed.keep.del'), true)) { await this.app.dropRun(doc.id, run.id); this.reload(); } } })));
+        td(7, 'last', h('small', null, got(run) ? t('track.sent', { d: shortDay(new Date(run.sent)) }) : t('track.local')), iconBtn('trash', t('track.del', { n: name }), { onclick: async () => { if (await confirmBox(t('track.del.title'), t('track.del.text', { n: name, d: doc.title }), t('ed.keep.del'), true)) { await this.app.dropRun(doc.id, run.id); this.reload(); } } })));
     })));
   }
   addBox() {
     const flows = this.sets.map((s) => s.doc).sort((a, b) => compare(a.title, b.title)), name = h('input#add-name', { type: 'text', maxlength: 40 }), start = h('input#add-start', { type: 'date', value: dayKey(new Date()) }), flow = h('select#add-flow', null, flows.map((d) => h('option', { value: d.id, selected: d.id === this.flow }, d.title)));
-    const add = async () => { if (!name.value.trim()) return name.focus(); const r = blankRun(name.value.trim()); if (/^20/.test(start.value) && parseDay(start.value)) r.start = start.value; await this.app.changeRun(flow.value, r); d.close(); this.reload(); };
+    const add = async () => { if (!name.value.trim()) return name.focus(); const r = blankRun(name.value.trim()); if (/^20/.test(start.value) && parseDay(start.value)) r.start = start.value; r.sent = NO_TIME; await this.app.changeRun(flow.value, r); d.close(); this.reload(); };
     const f = (el, label) => h('div.f', null, h('label', { for: el.id }, label), el), d = modal(t('track.add'), [f(name, t('run.name')), f(flow, t('track.which')), f(start, t('run.start')), h('p.dim', null, t('track.add.tip'))], [btn(t('cancel'), { class: 'ghost', onclick: () => d.close() }), btn(t('track.add.ok'), { class: 'main', onclick: add })]); name.focus();
   }
   csvBox() {
-    const l = this.list(); if (!l.length) return toast(t('track.nohit')); const out = async (kind) => { try { if (await saveFile(fileName(t('track') + ' ' + dayKey(new Date()), '.csv'), kind === 'people' ? peopleCsv(l) : tasksCsv(l, dayKey(new Date())), 'text/csv')) { d.close(); toast(t('out.done')); } } catch (e) { toast(saveError(e)); } };
+    const l = this.list(); if (!l.length) return toast(t('track.nohit')); const out = async (kind) => { try { if (await saveFile(fileName([t('track'), t('csv.' + kind + '.name'), dayKey(new Date())].join(' '), '.csv'), kind === 'people' ? peopleCsv(l) : tasksCsv(l, dayKey(new Date())), 'text/csv')) { d.close(); toast(t('out.done')); } } catch (e) { toast(saveError(e)); } };
     const way = (k, ic) => h('button', { type: 'button', 'data-out': 'csv-' + k, onclick: () => out(k) }, icon(ic, 24), h('span', null, h('b', null, t('csv.' + k + '.name')), h('small', null, t('csv.' + k + '.tip')))), d = modal(t('track.csv'), [h('p', null, t('csv.warn', { n: l.length })), h('div.outs', null, way('people', 'table'), way('tasks', 'tasks'))]);
   }
 }

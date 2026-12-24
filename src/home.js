@@ -1,7 +1,8 @@
 // 첫 화면: 내 흐름 목록과 예제
-import { h, put, btn, iconBtn, modal, confirmBox } from './dom.js';
+import { h, put, btn, iconBtn, modal, confirmBox, toast } from './dom.js';
 import { thumb } from './paint.js';
-import { listHeads, lasting, isBroken, deleteDoc, loadDoc } from './store.js';
+import { listHeads, lasting, isBroken, deleteDoc, putBack, loadDoc } from './store.js';
+import { keepNow } from './backup.js';
 import { EXAMPLES, TEMPLATES } from './examples/index.js';
 import { BRAND } from './brand.js';
 import { textToDoc } from './text.js';
@@ -22,10 +23,10 @@ export class Home {
     this.list = h('div.shelf'); this.tabs = h('div.tabs', { role: 'group', 'aria-label': t('ed.folder') });
     this.el = h('div.home', null,
       h('div.home-top', null, h('div', null, h('h1', null, t('brand.label')), h('p', null, t('home.lead'))), h('div.news', null, btn(t('doc.new'), { class: 'main big', onclick: () => app.create() }, 'plus'), btn(t('home.typed'), { onclick: () => this.typed() }, 'text'), btn(t('home.open'), { onclick: () => app.chooseFile() }, 'open'))),
+      h('div.home-tools', null, btn(t('track'), { onclick: () => app.track() }, 'table'), btn(t('find'), { onclick: () => app.find() }, 'find'), btn(t('bak'), { onclick: () => app.backup() }, 'history'), btn(t('look.title'), { onclick: () => app.settings() }, 'look')),
       !lasting() && h('div.warn', null, t(isBroken() ? 'home.broken' : 'home.fleeting'), isBroken() && h('p', null, btn(t('home.rebuild'), { class: 'small', onclick: () => app.rebuild() }))), this.tip = h('div'),
       h('section', null, h('div.sec', null, h('h2', null, t('home.mine')), this.tabs, this.docs.length > 5 && h('input.search', { type: 'search', placeholder: t('home.search'), 'aria-label': t('home.search'), oninput: (e) => { this.q = e.target.value.trim().toLowerCase(); this.max = PAGE; this.draw(); } })), this.list),
       h('section', null, h('div.sec', null, h('h2', null, t('home.samples')), h('p.dim', null, t('home.samples.tip')), btn(t('home.samples.all', { n: TEMPLATES.length }), { class: 'small push', onclick: () => app.samples() }, 'shelf')), h('div.shelf', null, EXAMPLES.map((d) => this.card(d, true)))),
-      h('div.home-tools', null, btn(t('track'), { onclick: () => app.track() }, 'table'), btn(t('find'), { onclick: () => app.find() }, 'find'), btn(t('bak'), { onclick: () => app.backup() }, 'history'), btn(t('look.title'), { onclick: () => app.settings() }, 'look')),
       h('footer', null, t('home.foot', { v: `HackNyang ${BRAND.code} ${BRAND.version}` })));
     root.append(this.el); this.draw(); this.watch(this.el); this.off = onLook(() => this.repaint()); document.fonts?.ready.then(() => this.el.isConnected && this.repaint());
   }
@@ -48,7 +49,7 @@ export class Home {
   }
   async remove(d) {
     const used = this.docs.filter((x) => x.id !== d.id && x.flows?.includes(d.id)); if (!(await confirmBox(t('del.title'), t('del.text', { n: d.title }) + (used.length ? ' ' + t('del.used', { n: used.map((x) => x.title).slice(0, 3).join(', ') }) : ''), t('ed.keep.del'), true))) return;
-    await deleteDoc(d.id).catch(() => this.app.full()); this.reload();
+    await keepNow().catch(() => {}); const box = await deleteDoc(d.id).catch(() => this.app.full()); this.reload(); if (box) toast(t('del.done', { n: d.title }), { label: t('undo'), run: async () => { await putBack(box).catch(() => this.app.full()); if (this.el.isConnected) this.reload(); } });
   }
   // 읽지 못하는 흐름도 조용히 숨기지 않는다
   badCard(d) { return h('article.flow.broken-card', { 'data-doc': d.id }, h('div.ft-t', null, h('b', null, d.title || t('doc.untitled')), h('small', null, t('bad.card'))), h('div.acts.mine', null, btn(t('bak'), { class: 'small', onclick: () => this.app.backup() }, 'history'), iconBtn('trash', t('home.del', { n: d.title }), { onclick: () => this.remove(d) }))); }
