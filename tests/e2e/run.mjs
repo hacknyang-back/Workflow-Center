@@ -229,7 +229,7 @@ const scenes = {
   },
   async '백업과 되살리기'() {
     const p = await open(); await copyOf(p, 'ex-onboard'); const id = (await saved(p)).id; await p.click('.seg >> text=보기'); await nd(p, '출입증 받기').click(); await p.locator('.pane input[type=checkbox]').first().check(); await p.click('.logo'); await copyOf(p, 'ex-outage'); await settle(p); const other = (await saved(p)).id; await p.click('.logo');
-    await p.click('.home-tools >> text=백업과 되살리기'); await p.click('dialog >> text=지금 백업'); await count(p, '.baks li button', 1); assert.match(await p.textContent('.baks'), /흐름 2개, 진행 기록 1개/); await shot(p, 'backup'); assert.equal((await table(p, 'safes')).length, 1);
+    await p.click('.home-tools >> text=백업과 되살리기'); await p.click('dialog >> text=지금 백업'); await p.waitForSelector('.baks >> text=/흐름 2개, 진행 기록 1개/'); await count(p, '.baks li button', 1); await shot(p, 'backup'); assert.equal((await table(p, 'safes')).length, 1);
     const file = await download(p, () => p.click('text=백업 파일 만들기')), raw = JSON.parse(file.text); assert.match(file.name, /\.hnback$/); assert.equal(raw.docs.length, 2); await p.keyboard.press('Escape');
     // 하나를 고치고 하나를 지운 뒤에 되살린다
     await p.click(`[data-doc=${id}] .acts .btn`); await p.waitForSelector('.editor'); await p.fill('#d-title', '고친 이름').catch(async () => { await nd(p, '출입증 받기').click(); await p.fill('#n-title', '고친 칸'); }); await settle(p); await p.click('.logo'); await p.click(`[data-doc=${other}] [aria-label$="지우기"]`); await p.click('dialog .danger'); await count(p, '.acts.mine', 1);
@@ -278,7 +278,7 @@ const scenes = {
   async '덮인 화면에 글쇠가 새지 않기'() {
     const p = await open(); await copyOf(p, 'ex-onboard'); await settle(p); await nd(p, '노트북 받기').click(); const was = JSON.stringify((await saved(p)).nodes), id = (await saved(p)).id, same = async (w) => { await settle(p); assert.equal(JSON.stringify((await saved(p)).nodes), was, w); };
     await p.click('.bar >> text=발표'); await p.waitForSelector('.present'); for (const k of ['ArrowRight', 'ArrowRight', 'ArrowDown', 'Delete', 'Backspace']) await p.keyboard.press(k); await p.keyboard.press('Escape'); await count(p, '.present', 0); await same('발표');
-    await p.click('[aria-label="더 보기"]'); await p.click('.menu >> text=안내서 만들기'); await p.waitForSelector('.sheet'); for (const k of ['ArrowDown', 'Delete', 'PageDown', 'Control+k']) await p.keyboard.press(k); await count(p, '.find-box', 0); await p.keyboard.press('Escape'); await count(p, '.guide-box', 0); await same('안내서');
+    await p.click('[aria-label="더 보기"]'); await p.click('.menu >> text=안내서 만들기'); await p.waitForSelector('.sheet'); for (const k of ['ArrowDown', 'Delete', 'Backspace', 'PageDown', 'Control+k']) await p.keyboard.press(k); await count(p, '.find-box', 0); await p.keyboard.press('Escape'); await count(p, '.guide-box', 0); await same('안내서');
     await p.click('.seg >> text=보기'); await p.waitForSelector('.reader'); await settle(p); const seen = async () => JSON.stringify((await table(p, 'runs')).find((r) => r.id === id)?.runs.map((x) => x.seen)), before = await seen(); await p.click('[aria-label="더 보기"]'); await p.click('.menu >> text=안내서 만들기'); await p.waitForSelector('.sheet'); await p.keyboard.press('PageDown'); await p.keyboard.press('ArrowRight'); await p.keyboard.press('Escape'); await settle(p); assert.equal(await seen(), before, '안내서를 넘겨도 본 것이 되지 않는다'); clean(p);
   },
   async '되돌린 뒤에 친 글'() {
