@@ -88,6 +88,8 @@ export class Reader {
     }
     if (this.playing === me) { this.playing = null; this.drawBar(); }
   }
+  // 끝 칸이 아닌데 이어지는 길이 없으면(함께 하는 일 같은 곁가지) 다 끝난 것처럼 말하지 않는다
+  sayEnd(n) { const end = this.by.get(this.cur)?.kind === 'end'; return n > 0 ? t(end ? 'fin.left' : 'fin.side.left', { n }) : t(end ? 'fin' : 'fin.side'); }
   stop() { if (!this.playing) return; this.playing = null; this.drawBar(); }
 
   // ── 그리기 ──
@@ -136,7 +138,7 @@ export class Reader {
     put(this.bar, btn(t('prev'), { 'data-k': 'back', disabled: !this.cur, onclick: () => { this.stop(); this.back(); } }, 'prev'),
       many ? h('div.ways', { role: 'group', 'aria-label': n.kind === 'branch' ? n.title : t('ways.pick') }, h('span.ask', null, t(n.kind === 'branch' ? 'ways.which' : 'ways.more')), w.map((e, i) => btn(e.label || this.by.get(e.to).title || t('ways.n', { n: i + 1 }), { 'data-k': 'w' + i, class: this.part.picks[this.cur] === e.id ? 'main' : 'pick', 'aria-pressed': String(this.part.picks[this.cur] === e.id), onclick: () => { this.stop(); this.take(e); } })))
         : w.length ? btn(t(this.cur ? 'next' : 'follow'), { 'data-k': 'next', class: 'main', onclick: () => { this.stop(); this.next(); } }, 'next')
-          : up ? btn(t('flow.back', { n: up.doc.title }), { 'data-k': 'next', class: 'main', onclick: () => this.exit() }, 'back') : h('span.fin', null, p.total && p.done < p.total ? t('fin.left', { n: p.total - p.done }) : t('fin')),
+          : up ? btn(t('flow.back', { n: up.doc.title }), { 'data-k': 'next', class: 'main', onclick: () => this.exit() }, 'back') : h('span.fin', null, this.sayEnd(p.total - p.done)),
       this.doc.nodes.length > 1 && play);
     if (had) (this.bar.querySelector(`[data-k="${had}"]:not(:disabled)`) || this.bar.querySelector('.ways button, .main'))?.focus({ preventScroll: true });
   }
