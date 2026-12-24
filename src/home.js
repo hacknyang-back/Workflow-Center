@@ -2,7 +2,7 @@
 import { h, put, btn, iconBtn, modal, confirmBox } from './dom.js';
 import { thumb } from './paint.js';
 import { listHeads, lasting, isBroken, deleteDoc, loadDoc } from './store.js';
-import { EXAMPLES } from './examples/index.js';
+import { EXAMPLES, TEMPLATES } from './examples/index.js';
 import { BRAND } from './brand.js';
 import { textToDoc } from './text.js';
 import { mdToDoc, looksMd } from './md.js';
@@ -24,7 +24,7 @@ export class Home {
       h('div.home-top', null, h('div', null, h('h1', null, t('brand.label')), h('p', null, t('home.lead'))), h('div.news', null, btn(t('doc.new'), { class: 'main big', onclick: () => app.create() }, 'plus'), btn(t('home.typed'), { onclick: () => this.typed() }, 'text'), btn(t('home.open'), { onclick: () => app.chooseFile() }, 'open'))),
       !lasting() && h('p.warn', null, t(isBroken() ? 'home.broken' : 'home.fleeting')),
       h('section', null, h('div.sec', null, h('h2', null, t('home.mine')), this.tabs, this.docs.length > 5 && h('input.search', { type: 'search', placeholder: t('home.search'), 'aria-label': t('home.search'), oninput: (e) => { this.q = e.target.value.trim().toLowerCase(); this.max = PAGE; this.draw(); } })), this.list),
-      h('section', null, h('div.sec', null, h('h2', null, t('home.samples')), h('p.dim', null, t('home.samples.tip'))), h('div.shelf', null, EXAMPLES.map((d) => this.card(d, true)))),
+      h('section', null, h('div.sec', null, h('h2', null, t('home.samples')), h('p.dim', null, t('home.samples.tip')), btn(t('home.samples.all', { n: TEMPLATES.length }), { class: 'small push', onclick: () => app.samples() }, 'shelf')), h('div.shelf', null, EXAMPLES.map((d) => this.card(d, true)))),
       h('div.home-tools', null, btn(t('track'), { onclick: () => app.track() }, 'table'), btn(t('find'), { onclick: () => app.find() }, 'find'), btn(t('look.title'), { onclick: () => app.settings() }, 'look')),
       h('footer', null, t('home.foot', { v: `HackNyang ${BRAND.code} ${BRAND.version}` })));
     root.append(this.el); this.draw(); this.watch(this.el); this.off = onLook(() => this.repaint()); document.fonts?.ready.then(() => this.el.isConnected && this.repaint());

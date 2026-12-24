@@ -24,6 +24,6 @@ test('붙은 파일은 함께 가고, 종류는 이름으로만 정한다', asyn
 test('깨진 파일은 까닭을 말하고 멈춘다', () => { assert.throws(() => readFile('<html></html>'), /업무 흐름이 들어 있지 않습니다/); assert.throws(() => readFile('{"format":', 'a.hnflow'), /a\.hnflow의 내용을 읽을 수 없습니다/); assert.throws(() => readFile('{"format":"x"}'), /업무 흐름 파일이 아닙니다/); });
 test('파일 이름에 쓸 수 없는 글자를 뺀다', () => { assert.equal(fileName('a/b:c*?"<>|. ', '.html'), 'a b c.html'); assert.equal(fileName('...', '.html'), '업무 흐름.html'); assert.equal(fileName('신입 입사', '.hnflow'), '신입 입사.hnflow'); });
 test('소스에 글을 HTML로 넣거나 밖으로 접속하는 코드가 없다', () => {
-  const files = ['../src/', '../src/examples/'].flatMap((d) => readdirSync(new URL(d, import.meta.url)).filter((f) => f.endsWith('.js')).map((f) => d + f)); assert.ok(files.length > 20);
+  const files = ['../src/', '../src/examples/', '../src/examples/work/', '../src/examples/products/'].flatMap((d) => readdirSync(new URL(d, import.meta.url)).filter((f) => f.endsWith('.js')).map((f) => d + f)); assert.ok(files.length > 20);
   for (const f of files) { const s = readFileSync(new URL(f, import.meta.url), 'utf8'); assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function|\bfetch\(|XMLHttpRequest|WebSocket|sendBeacon/.test(s), f); }
 });

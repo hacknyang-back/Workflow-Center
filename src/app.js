@@ -5,6 +5,7 @@ import { addWords, t } from './i18n.js';
 import { WORDS_APP } from './words-app.js';
 import { BRAND } from './brand.js';
 import { Home } from './home.js';
+import { Samples } from './samples.js';
 import { Reader } from './reader.js';
 import { Editor } from './editor.js';
 import { Present } from './present.js';
@@ -13,7 +14,7 @@ import { readRunFile } from './runfile.js';
 import { sendBox, myCalendar } from './sendbox.js';
 import { findBox } from './find.js';
 import { settingsBox } from './settings.js';
-import { EXAMPLES, isExample } from './examples/index.js';
+import { TEMPLATES, sample, isExample } from './examples/index.js';
 import { blankDoc, normalize, uid, review, mimeOf, extOf, flowsOf, usesNew, normalizeRun, PROGRESS } from './model.js';
 import * as store from './store.js';
 import { toHtml, toPlain, packFiles, readJson, unpack, fileName, saveFile, saveError, gatherSubs } from './share.js';
@@ -50,7 +51,7 @@ class Saver {
 const app = {
   view: null, turn: 0,
   show(make, bar) { this.view?.destroy(); this.view = null; this.saver = null; root.replaceChildren(bar); const host = h('main.host'); root.append(host); this.view = make(host); },
-  sample(id) { return EXAMPLES.find((d) => d.id === id) || null; },
+  sample,
   async get(id) { return this.sample(id) || (await store.loadDoc(id)).doc || null; },
   subsOf(doc) { return gatherSubs(doc, (id) => this.get(id)); },
   hash(v) { if (location.hash !== v) { this.skip = true; location.hash = v; } },
@@ -59,6 +60,7 @@ const app = {
   async load(fn) { const turn = ++this.turn; this.view?.flush?.(); await this.saver?.busy; const v = await fn(); return turn === this.turn ? v : null; },
 
   async home() { await this.load(async () => true); this.hash('#home'); document.title = `HackNyang ${BRAND.code} ${t('brand.label')}`; this.show((el) => new Home(el, this), h('header.bar', null, this.logo())); },
+  async samples() { await this.load(async () => true); this.hash('#samples'); document.title = t('samples'); this.show((el) => new Samples(el, this, (this.pickAt ||= {})), h('header.bar', null, this.logo(), h('strong.dt', null, t('samples')))); },
   bar(doc, mode, at, extra = []) {
     const mine = !isExample(doc.id), seg = (k, name, ic, fn) => h('button', { type: 'button', 'aria-pressed': String(mode === k), onclick: fn }, icon(ic, 17), h('span', null, name));
     return h('header.bar', null, this.logo(), h('strong.dt', null, resolve(doc).title), extra[0], h('div.sp'), extra[1],
@@ -69,7 +71,7 @@ const app = {
   },
   tools(doc, mode, at) { return [['show', t('show.name'), () => this.present(doc, at())], ['book', t('guide'), () => this.guide(doc)], !isExample(doc.id) && ['history', t('past'), () => this.past(doc.id)], ['table', t('track.of'), () => this.track(doc.id)], ['find', t('find'), () => this.find(), 'Ctrl+K'], ['look', t('look.title'), () => this.settings()]]; },
   settings() { settingsBox({ onLang: () => this.route() }); },
-  find() { if (document.querySelector('.find-box')) return; findBox(async () => [...(await store.loadAll()).map(resolve), ...EXAMPLES], (id, node) => this.read(id, node)); },
+  find() { if (document.querySelector('.find-box')) return; findBox(async () => [...(await store.loadAll()).map(resolve), ...TEMPLATES], (id, node) => this.read(id, node)); },
   async present(doc, at = null) { if (document.querySelector('.present')) return; const subs = await this.subsOf(doc); new Present(resolve(doc), { subs: new Map([...subs].map(([k, d]) => [k, resolve(d)])), at, onClose: (id) => { if (id && this.view instanceof Reader && this.view.doc.id === doc.id) this.view.go(id); } }); },
   async guide(doc, kind) { if (document.querySelector('.guide-box')) return; this.view?.flush?.(); const subs = await this.subsOf(doc); new Guide(resolve(doc), { kind, subs: new Map([...subs].map(([k, d]) => [k, resolve(d)])) }); },
   // ── 판 기록 ──
@@ -86,7 +88,7 @@ const app = {
   // ── 진행 관리 ──
   async track(flow = '') { await this.load(async () => true); this.hash('#track'); document.title = t('track'); this.show((el) => new Track(el, this, { load: () => this.trackData() }, { flow }), h('header.bar', null, this.logo(), h('strong.dt', null, t('track')))); },
   async trackData() {
-    const runs = new Map((await store.rawRuns()).map((r) => [r.id, r.runs])), docs = [...await store.loadAll(), ...EXAMPLES], out = [];
+    const runs = new Map((await store.rawRuns()).map((r) => [r.id, r.runs])), docs = [...await store.loadAll(), ...TEMPLATES.filter((d) => runs.get(d.id)?.length)], out = [];
     for (const d of docs) { const subs = await this.subsOf(d), look = resolve(d), kids = new Map([...subs].map(([k, x]) => [k, resolve(x)])); out.push({ doc: look, subs: kids, runs: (runs.get(d.id) || []).map((r) => normalizeRun(r, d, subs)) }); } return out;
   },
   changeRun(id, run, fn) { return store.changeRun(id, run, fn).catch(() => this.full()); },
@@ -189,7 +191,7 @@ const app = {
       subs.size > 0 && h('p.dim', null, t('out.subs', { n: subs.size })), usesNew(doc) && h('p.dim', null, t('out.new')),
       runs.length > 0 && h('label.ck', null, withRun, h('span', null, t('out.run'), h('small', null, t('out.run.tip')))), pick]); say();
   },
-  async route() { if (location.hash === '#track') return this.track(); const m = /^#(read|edit|past)-([a-z0-9_-]{1,40})$/i.exec(location.hash); if (m && m[1] === 'past' && store.hasDoc(m[2])) return this.past(m[2]); if (m && (m[1] === 'read' || !store.hasDoc(m[2]))) return this.read(m[2]); if (m?.[1] === 'edit') return this.edit(m[2]); return this.home(); },
+  async route() { if (location.hash === '#track') return this.track(); if (location.hash === '#samples') return this.samples(); const m = /^#(read|edit|past)-([a-z0-9_-]{1,40})$/i.exec(location.hash); if (m && m[1] === 'past' && store.hasDoc(m[2])) return this.past(m[2]); if (m && (m[1] === 'read' || !store.hasDoc(m[2]))) return this.read(m[2]); if (m?.[1] === 'edit') return this.edit(m[2]); return this.home(); },
   // 어디서도 쓰지 않는 붙은 파일을 치운다. 하나라도 읽지 못하는 흐름이 있으면 하지 않는다
   async tidyFiles() { if (!(await store.allReadable())) return; const keep = new Set((await store.loadAll()).flatMap(fileIds)); for (const o of await store.allOlds()) try { for (const id of fileIds(JSON.parse(o.json))) keep.add(id); } catch { return; } await sweep(keep); },
 };
