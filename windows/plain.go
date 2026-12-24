@@ -2,9 +2,14 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"net/url"
+	"os"
 	"path/filepath"
+	"regexp"
+	"sort"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -105,4 +110,83 @@ func pageWith(page string, o *opened) string {
 		return page
 	}
 	return strings.Replace(page, `<div id="app"></div>`, `<div id="app"></div>`+"\n"+`<script type="application/json" id="opened">`+openedJSON(o)+`</script>`, 1)
+}
+
+// ── 자동 백업 ──
+// 브라우저 저장소가 통째로 망가져도 되살릴 수 있게, 자료 폴더의 backup 에 하루에 하나씩 둔다.
+// 화면은 내용만 건넨다. 어디에 어떤 이름으로 쓸지는 여기서 정하고, 읽을 때도 이 폴더의 정해진 이름만 받는다.
+const (
+	backupKeep = 7
+	backupMax  = 64 << 20
+	backupPart = 1 << 19
+)
+
+var backupName = regexp.MustCompile(`^backup-\d{8}\.hnback$`)
+
+type backupInfo struct {
+	Name string `json:"name"`
+	At   string `json:"at"`
+	Size int64  `json:"size"`
+}
+
+// 다른 이름으로 다 적은 뒤에 이름을 바꾼다. 적다가 꺼져도 지난 백업은 그대로 있다.
+func writeBackup(dir, text string, now time.Time) error {
+	if len(text) > backupMax || !strings.HasPrefix(text, `{"format":"hacknyang-backup"`) {
+		return errors.New("백업할 수 없는 내용입니다.")
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, "writing-*.tmp")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name()) // 이름을 바꾼 뒤에는 지울 것이 없다
+	_, err = f.WriteString(text)
+	if e := f.Sync(); err == nil {
+		err = e
+	}
+	if e := f.Close(); err == nil {
+		err = e
+	}
+	if err != nil {
+		return err
+	}
+	if err := os.Rename(f.Name(), filepath.Join(dir, "backup-"+now.Format("20060102")+".hnback")); err != nil {
+		return err
+	}
+	if l := listBackups(dir); len(l) > backupKeep {
+		for _, b := range l[backupKeep:] {
+			_ = os.Remove(filepath.Join(dir, b.Name))
+		}
+	}
+	return nil
+}
+
+// 새것부터
+func listBackups(dir string) []backupInfo {
+	out := []backupInfo{}
+	files, _ := os.ReadDir(dir)
+	for _, f := range files {
+		if i, err := f.Info(); err == nil && i.Mode().IsRegular() && backupName.MatchString(f.Name()) {
+			out = append(out, backupInfo{f.Name(), i.ModTime().UTC().Format("2006-01-02T15:04:05.000Z"), i.Size()})
+		}
+	}
+	sort.Slice(out, func(a, b int) bool { return out[a].Name > out[b].Name })
+	return out
+}
+
+func readBackup(dir, name string) (*opened, error) {
+	if !backupName.MatchString(name) {
+		return nil, errors.New("백업이 아닌 이름입니다.")
+	}
+	p := filepath.Join(dir, name)
+	if i, err := os.Lstat(p); err != nil || !i.Mode().IsRegular() || i.Size() > backupMax {
+		return nil, errors.New("읽을 수 없는 백업입니다.")
+	}
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return nil, err
+	}
+	return &opened{name, string(b)}, nil
 }

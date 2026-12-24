@@ -91,6 +91,8 @@ export async function loadDoc(id) {
   const rec = await tx(['docs'], 'readonly', (s) => s('docs').get(id)); if (!rec) return { missing: true };
   try { return { doc: docOf(rec), rev: rec.rev }; } catch { return { bad: true, rev: rec.rev, json: rec.json }; }
 }
+export const rawDocs = () => tx(['docs'], 'readonly', (s) => s('docs').all());
+export const tryDoc = (rec) => { try { return docOf(rec); } catch { return null; } };
 export async function loadAll() { const out = []; for (const rec of await tx(['docs'], 'readonly', (s) => s('docs').all())) try { out.push(docOf(rec)); } catch { /* 깨진 것은 뺀다 */ } return out; }
 export async function allReadable() { if (kind !== 'disk' || lsKeys('doc.').length) return false; for (const rec of await tx(['docs'], 'readonly', (s) => s('docs').all())) try { docOf(rec); } catch { return false; } return true; }
 // rev 는 내가 읽었을 때의 번호. 그 사이 다른 창이 적었으면 덮어쓰지 않고 { clash } 를 돌려준다. force 면 덮어쓴다.
@@ -127,6 +129,10 @@ export async function putRun(docId, run, max = 500) {
     const next = { ...run, edited: new Date().toISOString() }; if (old) { if (!next.name) next.name = old.name || ''; if (!next.start) next.start = old.start || ''; rec.runs[at] = next; } else rec.runs.push(next); await s('runs').put(rec); return old ? 'newer' : 'new';
   }); tell('runs', docId); return out;
 }
+// 백업에서 되살린 진행 기록을 넣는다. 지금 있는 기록이 더 새것이면 그대로 둔다.
+export async function mergeRuns(docId, runs) {
+  let n = 0; await tx(['runs'], 'readwrite', async (s) => { const rec = (await s('runs').get(docId)) || { id: docId, runs: [] }; n = 0; for (const r of runs) { const at = rec.runs.findIndex((x) => x.id === r.id); if (at < 0) { if (rec.runs.length >= 500) break; rec.runs.push(r); n++; } else if ((rec.runs[at].edited || '') < (r.edited || '')) { rec.runs[at] = r; n++; } } if (n) await s('runs').put(rec); }); if (n) tell('runs', docId); return n;
+}
 export async function dropRun(docId, runId) { await tx(['runs'], 'readwrite', async (s) => { const rec = await s('runs').get(docId); if (rec) { rec.runs = rec.runs.filter((r) => r.id !== runId); await s('runs').put(rec); } }); tell('runs', docId); }
 
 // ── 판 기록 ── why: auto 저절로, named 이름 붙임, sent 내보냄, back 되돌리기 직전, clash 다른 창과 겹침
@@ -145,7 +151,10 @@ export const allOlds = () => tx(['olds'], 'readonly', (s) => s('olds').all());
 
 // ── 자동 백업 ──
 export const listSafes = () => tx(['safes'], 'readonly', (s) => s('safes').all());
-export async function addSafe(rec, keep = 7) { await tx(['safes'], 'readwrite', async (s) => { await s('safes').put(rec); const k = (await s('safes').keys()).sort((a, b) => a - b); for (const x of k.slice(0, Math.max(0, k.length - keep))) await s('safes').del(x); }); }
+// 하루에 하나만 남긴다. 같은 날 여러 번 만들어도 지난 날의 백업이 밀려나지 않는다.
+export async function addSafe(rec, keep = 7, both = false) {
+  const day = (x) => new Date(x.at).toDateString(); await tx(['safes'], 'readwrite', async (s) => { const no = await s('safes').put(rec), all = (await s('safes').all()).sort((a, b) => a.at.localeCompare(b.at)), rest = all.filter((x) => x.no !== no && (both || day(x) !== day(rec))); for (const x of all) if (x.no !== no && ((!both && day(x) === day(rec)) || rest.indexOf(x) < rest.length - keep + 1)) await s('safes').del(x.no); });
+}
 export async function startOver() { try { db?.close(); } catch { /* 닫혀 있음 */ } await wrap(indexedDB.deleteDatabase(DB)); broken = false; return openStore(); }
 
 // ── 다른 창에 알리기 ──

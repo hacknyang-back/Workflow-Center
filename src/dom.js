@@ -68,8 +68,8 @@ export const iconBtn = (ic, label, props = {}) => h('button.ibtn', { type: 'butt
 
 export function toast(msg, action) {
   document.querySelector('.toast')?.remove();
-  const el = h('div.toast', { role: 'status' }, msg, action && h('button', { type: 'button', onclick: () => { action.run(); el.remove(); } }, action.label));
-  document.body.append(el); setTimeout(() => el.remove(), action ? 9000 : 4200);
+  const el = h('div.toast', { role: 'status', popover: 'manual' }, msg, action && h('button', { type: 'button', onclick: () => { action.run(); el.remove(); } }, action.label));
+  document.body.append(el); try { el.showPopover(); } catch { /* 열린 창보다 위에 띄우지 못하는 브라우저 */ } setTimeout(() => el.remove(), action ? 9000 : 4200);
 }
 export function modal(title, body, buttons, { wide = false } = {}) {
   const dlg = h('dialog.modal', { class: wide ? 'wide' : '', 'aria-label': title }, h('div.modal-head', null, h('h2', null, title), iconBtn('x', t('close'), { onclick: () => dlg.close() })), h('div.modal-body', null, body), buttons && h('div.modal-foot', null, buttons));

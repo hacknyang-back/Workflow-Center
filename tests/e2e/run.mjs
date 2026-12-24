@@ -2,9 +2,10 @@
 // 쓰는 법: node tests/e2e/run.mjs [장면 이름...]   BROWSER=firefox 도 된다
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, mkdirSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { spawn } from 'node:child_process';
 const pw = createRequire(import.meta.url)('playwright');
 const APP = 'file://' + new URL('../../dist/guide.html', import.meta.url).pathname, tmp = mkdtempSync(join(tmpdir(), 'wfc-')), shots = process.env.SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
@@ -211,6 +212,54 @@ const scenes = {
     await p.fill('.smp-tools input', ''); await p.click('.smp-tools >> text=제품 안내'); await count(p, '[data-sample]', 13); await p.click('[data-sample=hn-tac]'); assert.match(await p.textContent('.smp-facts'), /1\.2\.1.*Terminal-Access-Center-TAC/); await shot(p, 'samples-product');
     await p.click('text=열어서 읽기'); await p.waitForSelector('.reader'); await p.goBack(); await p.waitForSelector('.smp'); assert.equal(await p.textContent('.smp-look h2'), 'TAC 설치부터 지우기까지'); await p.click('text=가져와서 고치기'); await p.waitForSelector('.editor'); assert.equal((await saved(p)).title, 'TAC 설치부터 지우기까지'); clean(p);
     const q = await open(APP, { w: 360, h: 740 }); await q.click('text=견본 33개 모두 보기'); await noOverflow(q, '견본 360'); await q.click('[data-sample=wk-patch]'); await q.waitForSelector('.smp.open'); assert.ok(!(await q.isVisible('.smp-left'))); await noOverflow(q, '미리 보기 360'); await shot(q, 'samples-360'); await q.click('text=견본 목록으로'); assert.ok(await q.isVisible('.smp-left')); clean(q);
+  },
+  async '백업과 되살리기'() {
+    const p = await open(); await copyOf(p, 'ex-onboard'); const id = (await saved(p)).id; await p.click('.seg >> text=보기'); await nd(p, '출입증 받기').click(); await p.locator('.pane input[type=checkbox]').first().check(); await p.click('.logo'); await copyOf(p, 'ex-outage'); await settle(p); const other = (await saved(p)).id; await p.click('.logo');
+    await p.click('.home-tools >> text=백업과 되살리기'); await p.click('dialog >> text=지금 백업'); await count(p, '.baks li button', 1); assert.match(await p.textContent('.baks'), /흐름 2개, 진행 기록 1개/); await shot(p, 'backup'); assert.equal((await table(p, 'safes')).length, 1);
+    const file = await download(p, () => p.click('text=백업 파일 만들기')), raw = JSON.parse(file.text); assert.match(file.name, /\.hnback$/); assert.equal(raw.docs.length, 2); await p.keyboard.press('Escape');
+    // 하나를 고치고 하나를 지운 뒤에 되살린다
+    await p.click(`[data-doc=${id}] .acts .btn`); await p.waitForSelector('.editor'); await p.fill('#d-title', '고친 이름').catch(async () => { await nd(p, '출입증 받기').click(); await p.fill('#n-title', '고친 칸'); }); await settle(p); await p.click('.logo'); await p.click(`[data-doc=${other}] [aria-label$="지우기"]`); await p.click('dialog .danger'); await count(p, '.acts.mine', 1);
+    await p.click('.home-tools >> text=백업과 되살리기'); await p.click('.baks button'); await p.waitForSelector('.pickable'); assert.match(await p.textContent('.pickable li:nth-child(1)'), /장애.*지금은 없음/); assert.match(await p.textContent('.pickable li:nth-child(2)'), /지금 것과 다름/); assert.ok(await p.isChecked('.pickable li:nth-child(1) input') && !(await p.isChecked('.pickable li:nth-child(2) input'))); await shot(p, 'restore'); await p.check('.pickable li:nth-child(2) input'); await p.click('dialog .btn.main'); await count(p, '.acts.mine', 2);
+    assert.equal(JSON.stringify((await table(p, 'docs')).map((x) => JSON.parse(x.json)).find((d) => d.id === id).nodes), JSON.stringify(raw.docs.find((d) => d.id === id).nodes)); assert.ok((await table(p, 'olds')).some((o) => o.doc === id && o.why === 'back'), '바꾸기 전의 것이 판 기록에 있다'); assert.equal((await table(p, 'runs')).find((r) => r.id === id).runs.length, 1); clean(p);
+    // 다른 컴퓨터에서 백업 파일을 연다. 나쁜 것이 섞여 있어도 걸러진다
+    raw.docs.push({ ...raw.docs[0], id: 'ex-breach', title: '<img src=x onerror=alert(1)>' }, 5, null, { format: 'x' }, { ...raw.docs[0], id: '__proto__' }); raw.runs.push(7, { id: 'constructor', runs: [{}] }, { id, runs: [{ id: '../x', name: '<b>', done: { __proto__: 1 } }] }); const evil = join(tmp, '섞인.hnback'); writeFileSync(evil, JSON.stringify(raw));
+    const q = await open(), [c] = await Promise.all([q.waitForEvent('filechooser'), q.click('text=파일 열기')]); await c.setFiles(evil); await q.waitForSelector('.pickable'); assert.match(await q.textContent('dialog'), /읽지 못하는 흐름 \d개/); await q.click('dialog .btn.main'); await q.waitForSelector('.acts.mine'); await settle(q); const ids = (await table(q, 'docs')).map((d) => d.id); assert.ok(ids.includes(id) && ids.includes(other) && !ids.includes('ex-breach') && !ids.includes('__proto__'), ids.join()); assert.equal(await q.locator('.shelf >> nth=1 >> .flow').count(), 6); clean(q);
+    // 만든 것이 모두 사라졌는데 백업은 남았으면 알려 준다
+    await p.evaluate(() => new Promise((ok) => { const r = indexedDB.open('hnflow-docs'); r.onsuccess = () => { const t = r.result.transaction(['docs', 'heads'], 'readwrite'); t.objectStore('docs').clear(); t.objectStore('heads').clear(); t.oncomplete = () => { r.result.close(); ok(); }; }; })); await p.goto(APP + '#home'); await p.reload(); await p.waitForSelector('.home .warn >> text=백업은 남아 있습니다'); await p.click('.home .warn button'); await p.click('.baks button'); await p.waitForSelector('.pickable'); await p.click('dialog .btn.main'); await count(p, '.acts.mine', 2); assert.equal((await table(p, 'safes')).length, 1); clean(p);
+  },
+  async '깨진 기록과 가득 찬 저장소'() {
+    const p = await open(); await copyOf(p, 'ex-onboard'); const id = (await saved(p)).id; await p.click('.logo'); await copyOf(p, 'ex-breach'); await settle(p); await p.click('.logo'); await p.click('.home-tools >> text=백업과 되살리기'); await p.click('dialog >> text=지금 백업'); await count(p, '.baks li button', 1); await p.keyboard.press('Escape');
+    // 저장된 글의 한 글자가 바뀌었다
+    await p.evaluate((id) => new Promise((ok) => { const r = indexedDB.open('hnflow-docs'); r.onsuccess = () => { const t = r.result.transaction(['docs', 'heads'], 'readwrite'), s = t.objectStore('docs'), g = s.get(id); g.onsuccess = () => s.put({ ...g.result, json: g.result.json.replace('출입증', '출입중') }); t.objectStore('heads').delete(id); t.oncomplete = () => { r.result.close(); ok(); }; }; }), id); await p.goto(APP + '#home'); await p.reload();
+    await count(p, '.broken-card', 1); await count(p, '.acts.mine', 2); await p.click('.home-tools >> text=백업과 되살리기'); await p.click('dialog >> text=지금 백업'); await p.waitForSelector('.toast >> text=깨진 흐름이 있어'); assert.equal((await table(p, 'safes')).length, 1, '멀쩡한 백업을 밀어내지 않는다'); await p.click('.baks button'); await p.waitForSelector('.pickable'); assert.match(await p.textContent('.pickable li:nth-child(1)'), /깨져 있음/); await p.click('dialog .btn.main'); await count(p, '.broken-card', 0); await count(p, '.acts.mine', 2); clean(p);
+    // 저장 공간이 없다: 알리고, 고친 것은 다음에 켤 때 되살린다
+    await p.click(`[data-doc=${id}] .acts .btn`); await p.waitForSelector('.editor'); await p.evaluate(() => { const put = IDBObjectStore.prototype.put; self.full = true; IDBObjectStore.prototype.put = function (...a) { if (self.full && ['docs', 'olds'].includes(this.name)) throw new DOMException('full', 'QuotaExceededError'); return put.apply(this, a); }; }); await nd(p, '출입증 받기').click(); await p.fill('#n-title', '공간이 없을 때 고침'); await p.waitForSelector('.saved.bad'); assert.match(await p.textContent('.toast'), /저장 공간이 가득/); await shot(p, 'full'); assert.ok(!JSON.stringify(await table(p, 'docs')).includes('공간이 없을 때')); clean(p);
+    await p.goto(APP + '#home'); await p.reload(); await p.waitForSelector('.toast >> text=되살렸습니다'); assert.ok((await table(p, 'docs')).some((d) => d.id === id && d.json.includes('공간이 없을 때 고침'))); await count(p, '.acts.mine', 2); clean(p);
+    // 자리가 모자라면 오래된 자동 판부터 비우고 저장한다
+    await p.click(`[data-doc=${id}] .acts .btn`); await p.waitForSelector('.editor'); await nd(p, '보안 교육').click(); await p.fill('#n-title', '보안 교육 듣고 확인'); await settle(p); const autos = async () => (await table(p, 'olds')).filter((o) => o.why === 'auto').length, had = await autos(); assert.ok(had >= 1); await p.evaluate(() => { const put = IDBObjectStore.prototype.put, del = IDBObjectStore.prototype.delete; let room = false; IDBObjectStore.prototype.delete = function (...a) { if (this.name === 'olds') room = true; return del.apply(this, a); }; IDBObjectStore.prototype.put = function (...a) { if (!room && this.name === 'docs') throw new DOMException('full', 'QuotaExceededError'); return put.apply(this, a); }; }); await nd(p, '노트북 받기').click(); await p.fill('#n-title', '비우고 저장함'); await p.waitForFunction(() => document.querySelector('.saved').textContent === '저장됨'); assert.ok(JSON.stringify(await table(p, 'docs')).includes('비우고 저장함')); clean(p);
+  },
+  async '두 창에서 함께 고치기'() {
+    const p = await open(); await copyOf(p, 'ex-onboard'); await settle(p); const id = (await saved(p)).id, url = APP + '#edit-' + id, q = await open(url, { ctx: p.context() }); await q.waitForSelector('.editor');
+    // 한쪽만 고치면 다른 창이 저절로 따라온다
+    await nd(p, '출입증 받기').click(); await p.fill('#n-title', '첫 창에서 고침'); await settle(p); await q.waitForFunction(() => document.querySelector('.world').textContent.includes('첫 창에서 고침')); 
+    // 둘이 한꺼번에 고치면 나중 것이 멈추고 묻는다
+    const both = async (a, b) => { await nd(p, '노트북 받기').or(nd(p, '노트북')).first().click(); await nd(q, '보안 교육').click(); await Promise.all([p.fill('#n-title', a), q.fill('#n-title', b)]); };
+    await both('노트북 가', '보안 교육 나'); const [w, l] = await Promise.race([p.waitForSelector('dialog >> text=다른 창에서도 고쳤습니다').then(() => [q, p]), q.waitForSelector('dialog >> text=다른 창에서도 고쳤습니다').then(() => [p, q])]); await shot(l, 'clash'); await l.keyboard.press('Escape'); await l.waitForSelector('.toast >> text=새 흐름으로 저장'); await settle(w); const all = (await table(w, 'docs')).map((d) => d.json); assert.equal(all.length, 2, '어느 쪽도 사라지지 않았다'); assert.ok(all.some((j) => j.includes('노트북 가')) && all.some((j) => j.includes('보안 교육 나'))); clean(p); clean(q);
+    // 다른 창에서 지운 흐름을 고치고 있었다
+    const r = await open(APP + '#home', { ctx: p.context() }); await w.bringToFront(); await r.click(`[data-doc=${id}] [aria-label$="지우기"]`); await r.click('dialog .danger'); await w.locator('.nd').first().click(); await w.fill('#n-title', '지워진 뒤에 고침'); await w.waitForSelector('dialog >> text=다른 창에서 지웠습니다'); await w.click('dialog >> text=다시 저장하기'); await settle(w); assert.ok((await table(w, 'docs')).some((d) => d.id === id && d.json.includes('지워진 뒤에 고침'))); clean(w); clean(r);
+  },
+  async '저장하다 꺼지기'() {
+    if ((process.env.BROWSER || 'chromium') !== 'chromium') return; // 브라우저를 직접 띄워 강제로 끈다
+    const shell = pw.chromium.executablePath().replace(/chromium-(\d+)/, 'chromium_headless_shell-$1').replace(/chrome-(win|linux|mac[^\\/]*?)(-?\w*)[\\/]chrome(\.exe)?$/, 'chrome-headless-shell-$1$2/chrome-headless-shell$3'); assert.ok(existsSync(shell), shell); // 창이 없는 브라우저만 쓴다
+    const dir = join(tmp, 'crash'); let id = null, kept = '', n = 0;
+    for (let round = 0; round < 6; round++) {
+      const kid = spawn(shell, ['--remote-debugging-port=0', '--no-first-run', '--user-data-dir=' + dir, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] }), ws = await new Promise((ok, no) => { let s = ''; kid.stderr.on('data', (d) => { s += d; const m = /ws:\/\/\S+/.exec(s); if (m) ok(m[0]); }); kid.on('exit', () => no(new Error('브라우저가 뜨지 않았다'))); }), b = await pw.chromium.connectOverCDP(ws), p = await open(APP + '#home', { ctx: b.contexts()[0] });
+      if (!id) { await copyOf(p, 'ex-onboard'); await settle(p); id = (await saved(p)).id; } else {
+        const d = (await table(p, 'docs')).find((x) => x.id === id), title = JSON.parse(d.json).nodes.find((x) => x.id === 'pass').title; assert.equal(await p.locator('.broken-card').count(), 0); assert.ok((+title.split(' ')[1] || 0) >= +kept.split(' ')[1], `저장됨이라고 한 것이 남았다: ${title} / ${kept}`); await p.click(`[data-doc=${id}] .acts .btn`); await p.waitForSelector('.editor');
+      }
+      await p.click(node('pass')); const until = Date.now() + 1500 + round * 137; while (Date.now() < until) { n++; await p.fill('#n-title', '고침 ' + n); await p.waitForTimeout(n % 4 ? 5 : 700); if (await p.textContent('.saved') === '저장됨') kept = '고침 ' + n; } await p.fill('#n-title', '고침 ' + ++n); if (!kept) kept = '고침 0'; await p.waitForTimeout(round * 60);
+      const gone = new Promise((ok) => kid.on('exit', ok)); kid.kill('SIGKILL'); await gone; await b.close().catch(() => {});
+    } assert.ok(+kept.split(' ')[1] > 4, kept);
   },
   async '가벼움'() {
     const p = await open(APP, { still: false }), cdp = await p.context().newCDPSession(p); await cdp.send('Performance.enable'); const m = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((x) => [x.name, x.value])), use = async (ms, go) => { const a = await m(), t = Date.now(); await go?.(); await p.waitForTimeout(ms); const b = await m(); return Math.round(((b.TaskDuration - a.TaskDuration) * 1e5) / (Date.now() - t)); };

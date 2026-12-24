@@ -1,6 +1,6 @@
 // 만드는 사람이 쓰는 화면
 import './look.js';
-import { h, btn, iconBtn, icon, modal, toast, menuBtn } from './dom.js';
+import { h, btn, iconBtn, icon, modal, toast, menuBtn, confirmBox } from './dom.js';
 import { addWords, t } from './i18n.js';
 import { WORDS_APP } from './words-app.js';
 import { BRAND } from './brand.js';
@@ -27,6 +27,8 @@ import { History, Compare, whenText } from './history.js';
 import { Guide } from './guide.js';
 import { toPng } from './paint.js';
 import { printRun } from './print.js';
+import { BACKUP, readBackup, autoBackup, listBackups } from './backup.js';
+import { backupBox, pickBox } from './backupbox.js';
 
 addWords(WORDS_APP);
 const root = document.getElementById('app'), OPEN = 60e6;
@@ -130,23 +132,24 @@ const app = {
       btn(t('clash.apart'), { class: 'main', onclick: () => end(apart) })]); d.addEventListener('close', () => { if (!done) apart(); }); // 그냥 닫아도 잃지 않는다
   },
   full() { toast(t('save.full')); },
+  // 저장소가 열리지 않을 때: 새로 만들고, 바깥 폴더의 백업에서 되살리게 한다
+  async rebuild() { if (!(await confirmBox(t('home.rebuild'), t('home.rebuild.tip'), t('home.rebuild.ok'), true))) return; try { await store.startOver(); } catch { /* 아래에서 알린다 */ } await this.home(); if (store.lasting()) this.backup(); else toast(t('home.rebuild.no')); },
   async store(doc, rev = 0) { try { const r = await store.saveDoc(doc, rev); return !!r.ok; } catch { this.full(); return false; } },
   async create() { const d = blankDoc(); if (await this.store(d)) this.edit(d.id); },
   async adopt(doc) { if (await this.store(doc)) this.edit(doc.id); },
   async copy(doc, open = true) { const c = normalize({ ...structuredClone(doc), id: uid('d'), title: open ? doc.title : doc.title.slice(0, 74) + ' ' + t('copy.of'), edited: new Date().toISOString() }); if (await this.store(c) && open) return this.edit(c.id); },
 
-  chooseFile() { const i = h('input', { type: 'file', accept: '.html,.htm,.hnflow,.hnrun,.json,.txt,.md,.markdown', hidden: true, onchange: () => { if (i.files[0]) this.openFile(i.files[0]); i.remove(); } }); document.body.append(i); i.click(); },
+  chooseFile() { const i = h('input', { type: 'file', accept: '.html,.htm,.hnflow,.hnrun,.hnback,.json,.txt,.md,.markdown', hidden: true, onchange: () => { if (i.files[0]) this.openFile(i.files[0]); i.remove(); } }); document.body.append(i); i.click(); },
   async openFile(file) { try { if (file.size > OPEN) throw new Error(t('bad.big')); await this.openText(await file.text(), file.name); } catch (e) { this.badFile(e); } },
   badFile(e) { modal(t('bad.title'), h('p', null, e.message)); },
   async openText(text, name) {
     if (/\.(md|markdown)$/i.test(name) || (/\.txt$/i.test(name) && looksMd(text))) return this.fromMd(text, name.replace(/\.\w+$/, ''));
     if (/\.txt$/i.test(name)) { const { doc } = textToDoc(text, name.replace(/\.txt$/i, '')); if (!doc.nodes.length) throw new Error(t('bad.text')); return this.adopt(doc); }
     const raw = readJson(text, name); if (raw?.format === PROGRESS) { const r = await this.takeRun(raw); await this.track(); return readResult([r]); }
+    if (raw?.format === BACKUP) return pickBox(this, readBackup(raw));
     const { doc, subs, run, files } = unpack(raw), all = [doc, ...subs.values()];
     const was = await this.get(doc.id); let over = false; if (was && !isExample(doc.id) && plain(was) !== plain(doc)) { const how = await this.ask(was, doc); if (how === 'stop') return; over = how === 'over'; }
-    // 붙은 파일부터 넣는다. 같은 번호에 다른 파일이 이미 있으면 새 번호를 준다
-    const moved = new Map(); for (const [id, blob] of files) { try { moved.set(id, await putFile(blob, id)); } catch { throw new Error(t('bad.room')); } }
-    for (const n of all.flatMap((d) => d.nodes)) for (const b of n.blocks) if (b.type === 'file') b.file = moved.get(b.file) || (await getFile(b.file) ? uid('gone') : b.file);
+    await this.takeFiles(files, all);
     // 이미 있는 흐름을 덮어쓰지 않는다. 같은 내용이면 있던 것을 열고, 다르면 따로 하나 더 만든다.
     const ids = new Map(), fresh = [], pairs = []; let same = false;
     for (const d of all) { const old = await this.get(d.id); if (old && plain(old) === plain(d)) { if (d === doc) same = true; continue; } if (old && over && !isExample(d.id)) { pairs.push([resolve(old), resolve(d)]); if (!(await this.replace(d))) return; continue; } if (old) { const id = uid('d'); ids.set(d.id, id); d.id = id; if (d === doc) d.title = d.title.slice(0, 70) + ' ' + t('received'); } fresh.push(d); }
@@ -156,6 +159,21 @@ const app = {
     await this.read(doc.id, null, null, over ? changesOf(pairs, was.edited) : null); toast(same ? t('open.same') : t(over ? 'open.over' : 'open.done', { n: doc.title }));
   },
 
+  // 붙은 파일부터 넣는다. 같은 번호에 다른 파일이 이미 있으면 새 번호를 준다. mine 이면 내 백업이라, 파일이 빠져 있어도 이 컴퓨터에 있는 것을 그대로 쓴다
+  async takeFiles(files, docs, mine = false) {
+    const moved = new Map(); for (const [id, blob] of files) { try { moved.set(id, await putFile(blob, id)); } catch { throw new Error(t('bad.room')); } }
+    for (const n of docs.flatMap((d) => d.nodes)) for (const b of n.blocks) if (b.type === 'file') b.file = moved.get(b.file) || (!mine && await getFile(b.file) ? uid('gone') : b.file);
+  },
+  // ── 백업과 되살리기 ──
+  backup() { if (!document.querySelector('.bak-box')) return backupBox(this); },
+  async state(doc) { const now = await store.loadDoc(doc.id); return now.bad ? 'broken' : !now.doc ? 'gone' : plain(now.doc) === plain(doc) ? 'same' : 'changed'; },
+  // 지금 것과 다르면 지금 것을 판 기록에 남긴 뒤에 바꾼다. 하나가 안 돼도 나머지는 한다
+  async restore(got, ids, withRuns) {
+    let n = 0, fail = 0, runs = 0; const docs = [...got.docs.values()].filter((d) => ids.has(d.id)); try { await this.takeFiles(got.files, docs, true); } catch (e) { return this.badFile(e); }
+    for (const d of docs) { if (isExample(d.id)) d.id = uid('d'); const now = await store.loadDoc(d.id); try { const ok = now.bad ? (await store.saveDoc(d, 0, { force: true })).ok : await this.replace(d); if (ok) n++; else fail++; } catch { fail++; } }
+    if (withRuns) for (const [id, l] of got.runs) { const doc = await this.get(id); if (!doc) continue; const subs = await this.subsOf(doc); runs += await store.mergeRuns(id, l.map((r) => normalizeRun(r, doc, subs))).catch(() => { fail++; return 0; }); }
+    await this.home(); toast(t(fail ? 'bak.part' : 'bak.done', { n, r: runs, f: fail }));
+  },
   async fromMd(text, name) {
     const r = mdToDoc(text, name.slice(0, 80)); if (!r.doc.nodes.length) throw new Error(t('bad.text')); await this.adopt(r.doc); const l = r.lost, say = [l.image && t('md.image', { n: l.image }), l.table && t('md.table', { n: l.table }), l.html && t('md.html', { n: l.html }), l.cut && t('md.cut', { n: l.cut }), l.extra && t('md.extra', { n: l.extra })].filter(Boolean);
     if (say.length) modal(t('md.title'), [h('p', null, t('md.text')), h('ul.dots', null, say.map((x) => h('li', null, x)))]); else toast(t('md.done', { n: r.doc.nodes.length }));
@@ -193,7 +211,7 @@ const app = {
   },
   async route() { if (location.hash === '#track') return this.track(); if (location.hash === '#samples') return this.samples(); const m = /^#(read|edit|past)-([a-z0-9_-]{1,40})$/i.exec(location.hash); if (m && m[1] === 'past' && store.hasDoc(m[2])) return this.past(m[2]); if (m && (m[1] === 'read' || !store.hasDoc(m[2]))) return this.read(m[2]); if (m?.[1] === 'edit') return this.edit(m[2]); return this.home(); },
   // 어디서도 쓰지 않는 붙은 파일을 치운다. 하나라도 읽지 못하는 흐름이 있으면 하지 않는다
-  async tidyFiles() { if (!(await store.allReadable())) return; const keep = new Set((await store.loadAll()).flatMap(fileIds)); for (const o of await store.allOlds()) try { for (const id of fileIds(JSON.parse(o.json))) keep.add(id); } catch { return; } await sweep(keep); },
+  async tidyFiles() { if (!(await store.allReadable())) return; const keep = new Set((await store.loadAll()).flatMap(fileIds)); for (const s of await store.listSafes()) for (const id of s.files || []) keep.add(id); for (const o of await store.allOlds()) try { for (const id of fileIds(JSON.parse(o.json))) keep.add(id); } catch { return; } await sweep(keep); },
 };
 
 addEventListener('hashchange', () => { if (app.skip) { app.skip = false; return; } app.route(); });
@@ -225,5 +243,7 @@ const whole = async (g) => { if (!(g.parts >= 0)) return g.text; const out = [];
 (async () => {
   const got = await store.openStore(); await app.route(); if (got.saved) toast(t('hot.saved', { n: got.saved }));
   if (given) await whole(given).then((x) => app.openText(x, given.name)).catch((e) => app.badFile(e));
-  app.tidyFiles().catch(() => {});
+  // 자료가 모두 사라졌는데 백업이 있으면 알려 준다
+  if (!store.listHeads().length && app.view instanceof Home && (await listBackups()).length) app.view.hint();
+  await autoBackup().catch(() => {}); app.tidyFiles().catch(() => {}); setInterval(() => { if (!app.saver?.busy) autoBackup().catch(() => {}); }, 31 * 6e4);
 })();

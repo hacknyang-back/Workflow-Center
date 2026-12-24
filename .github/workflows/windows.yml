@@ -30,6 +30,8 @@ jobs:
           node tests/windows/make-big.mjs out/big.hnflow
           "$EXE" --selftest "$O\\home.json" || echo "exit $?"; cat "$D/log.txt"
           "$EXE" --selftest "$O\\file.json" "$O\\big.hnflow" || echo "exit $?"; cat "$D/log.txt"
+          mv "$D/webview" "$D/webview-gone"  # 브라우저 저장소가 통째로 사라진 것처럼
+          "$EXE" --selftest "$O\\back.json" || echo "exit $?"; cat "$D/log.txt"; ls -la "$D/backup"
           node tests/windows/check.mjs out "$USERPROFILE/Downloads"
       - name: 창 모습 찍기
         if: always()

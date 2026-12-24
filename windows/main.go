@@ -196,6 +196,33 @@ func main() {
 		}
 		return parts[i]
 	}))
+	// 자동 백업은 사람에게 묻지 않고 적으므로, 자리와 이름을 화면이 정하지 못하게 한다
+	backups := filepath.Join(dir, "backup")
+	var reading *opened
+	var pieces []string
+	must(w.Bind("hnBackup", func(text string) string {
+		if err := writeBackup(backups, text, time.Now()); err != nil {
+			log.Print("백업: ", err)
+			return err.Error()
+		}
+		return ""
+	}))
+	must(w.Bind("hnBackups", func() []backupInfo { return listBackups(backups) }))
+	must(w.Bind("hnBackupPart", func(name string, i int) string {
+		if i == 0 || reading == nil || reading.Name != name {
+			reading, pieces = nil, nil
+			o, err := readBackup(backups, name)
+			if err != nil {
+				return ""
+			}
+			reading, pieces = o, split(o, backupPart)
+		}
+		if i < 0 || i >= len(pieces) {
+			reading, pieces = nil, nil
+			return ""
+		}
+		return pieces[i]
+	}))
 	w.Init(`(()=>{const wait={};let n=0;self._hnDone=(id,r)=>{const p=wait[id];delete wait[id];if(p)r.error?p[1](new Error(r.error)):p[0](r.path||'')};self.hnSaveFile=(name,text)=>new Promise((a,b)=>{wait[++n]=[a,b];_hnSave(n,name,text)})})();self.hnOpened=` + openedInParts(op, len(parts)) + `;`)
 	if report != "" {
 		must(w.Bind("_hnLog", func(s string) { log.Print(s) }))

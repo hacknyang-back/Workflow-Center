@@ -1,8 +1,11 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestSafeName(t *testing.T) {
@@ -61,5 +64,43 @@ func TestSplit(t *testing.T) {
 	}
 	if split(nil, 7) != nil || openedInParts(nil, 0) != "null" || openedInParts(&opened{"</script>", ""}, 0) != `{"name":"\u003c/script\u003e","parts":0}` {
 		t.Error("openedInParts")
+	}
+}
+
+func TestBackup(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "backup")
+	text := func(s string) string { return `{"format":"hacknyang-backup","x":"` + s + `"}` }
+	if l := listBackups(dir); l == nil || len(l) != 0 {
+		t.Error("없는 폴더는 빈 목록이다", l)
+	}
+	day := time.Date(2026, 12, 1, 9, 0, 0, 0, time.Local)
+	for i := 0; i < 10; i++ {
+		if err := writeBackup(dir, text("가"), day.AddDate(0, 0, i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := writeBackup(dir, text("나"), day.AddDate(0, 0, 9)); err != nil { // 같은 날은 새것으로 바꾼다
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(dir, "secret.txt"), []byte("x"), 0o600)
+	l := listBackups(dir)
+	if len(l) != 7 || l[0].Name != "backup-20261210.hnback" || l[6].Name != "backup-20261204.hnback" {
+		t.Error(l)
+	}
+	if o, err := readBackup(dir, l[0].Name); err != nil || o.Text != text("나") {
+		t.Error(o, err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, "*.tmp")); len(left) != 0 {
+		t.Error("적다 만 파일이 남았다", left)
+	}
+	for _, n := range []string{"secret.txt", `..\backup\backup-20261210.hnback`, "../backup-20261210.hnback", "backup-20261210.hnback:x", "", "backup-20261210.hnback\n", "backup-20000101.hnback"} {
+		if o, err := readBackup(dir, n); err == nil {
+			t.Errorf("%q 를 읽었다: %v", n, o)
+		}
+	}
+	for _, s := range []string{"", "MZ", `{"format":"x"}`} {
+		if writeBackup(dir, s, day) == nil {
+			t.Errorf("%q 를 적었다", s)
+		}
 	}
 }

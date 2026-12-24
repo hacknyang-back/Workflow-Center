@@ -22,10 +22,10 @@ export class Home {
     this.list = h('div.shelf'); this.tabs = h('div.tabs', { role: 'group', 'aria-label': t('ed.folder') });
     this.el = h('div.home', null,
       h('div.home-top', null, h('div', null, h('h1', null, t('brand.label')), h('p', null, t('home.lead'))), h('div.news', null, btn(t('doc.new'), { class: 'main big', onclick: () => app.create() }, 'plus'), btn(t('home.typed'), { onclick: () => this.typed() }, 'text'), btn(t('home.open'), { onclick: () => app.chooseFile() }, 'open'))),
-      !lasting() && h('p.warn', null, t(isBroken() ? 'home.broken' : 'home.fleeting')),
+      !lasting() && h('div.warn', null, t(isBroken() ? 'home.broken' : 'home.fleeting'), isBroken() && h('p', null, btn(t('home.rebuild'), { class: 'small', onclick: () => app.rebuild() }))), this.tip = h('div'),
       h('section', null, h('div.sec', null, h('h2', null, t('home.mine')), this.tabs, this.docs.length > 5 && h('input.search', { type: 'search', placeholder: t('home.search'), 'aria-label': t('home.search'), oninput: (e) => { this.q = e.target.value.trim().toLowerCase(); this.max = PAGE; this.draw(); } })), this.list),
       h('section', null, h('div.sec', null, h('h2', null, t('home.samples')), h('p.dim', null, t('home.samples.tip')), btn(t('home.samples.all', { n: TEMPLATES.length }), { class: 'small push', onclick: () => app.samples() }, 'shelf')), h('div.shelf', null, EXAMPLES.map((d) => this.card(d, true)))),
-      h('div.home-tools', null, btn(t('track'), { onclick: () => app.track() }, 'table'), btn(t('find'), { onclick: () => app.find() }, 'find'), btn(t('look.title'), { onclick: () => app.settings() }, 'look')),
+      h('div.home-tools', null, btn(t('track'), { onclick: () => app.track() }, 'table'), btn(t('find'), { onclick: () => app.find() }, 'find'), btn(t('bak'), { onclick: () => app.backup() }, 'history'), btn(t('look.title'), { onclick: () => app.settings() }, 'look')),
       h('footer', null, t('home.foot', { v: `HackNyang ${BRAND.code} ${BRAND.version}` })));
     root.append(this.el); this.draw(); this.watch(this.el); this.off = onLook(() => this.repaint()); document.fonts?.ready.then(() => this.el.isConnected && this.repaint());
   }
@@ -51,7 +51,8 @@ export class Home {
     await deleteDoc(d.id).catch(() => this.app.full()); this.reload();
   }
   // 읽지 못하는 흐름도 조용히 숨기지 않는다
-  badCard(d) { return h('article.flow.broken-card', { 'data-doc': d.id }, h('div.ft-t', null, h('b', null, d.title || t('doc.untitled')), h('small', null, t('bad.card'))), h('div.acts.mine', null, iconBtn('trash', t('home.del', { n: d.title }), { onclick: () => this.remove(d) }))); }
+  badCard(d) { return h('article.flow.broken-card', { 'data-doc': d.id }, h('div.ft-t', null, h('b', null, d.title || t('doc.untitled')), h('small', null, t('bad.card'))), h('div.acts.mine', null, btn(t('bak'), { class: 'small', onclick: () => this.app.backup() }, 'history'), iconBtn('trash', t('home.del', { n: d.title }), { onclick: () => this.remove(d) }))); }
+  hint() { put(this.tip, h('div.warn', { role: 'status' }, t('bak.hint'), h('p', null, btn(t('bak'), { class: 'small', onclick: () => this.app.backup() }, 'history')))); }
   reload() { this.docs = listHeads(); this.draw(); }
   typed() {
     const ta = h('textarea', { rows: 12, 'aria-label': t('typed.text'), spellcheck: 'false' }), cv = h('canvas'), say = h('p.say', { role: 'status' }); ta.value = t('typed.sample'); let doc;
