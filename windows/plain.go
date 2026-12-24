@@ -1,8 +1,12 @@
 package main
 
 import (
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -102,6 +106,22 @@ func openedInParts(o *opened, parts int) string {
 	}
 	b, _ := json.Marshal(map[string]any{"name": o.Name, "parts": parts})
 	return string(b)
+}
+
+// 켤 때마다 새로 만드는 통로의 열쇠
+func newKey() string {
+	b := make([]byte, 32)
+	_, _ = rand.Read(b) // 실패하면 프로그램이 멈춘다(Go 1.24 부터)
+	return hex.EncodeToString(b)
+}
+
+func sameKey(a, b string) bool { return b != "" && subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
+
+// 화면에 먼저 넣는 글. opened 는 openedInParts 가 만든 JSON 이다.
+func bridgeWith(script, key, index, opened string) string {
+	k, _ := json.Marshal(key)
+	i, _ := json.Marshal(index)
+	return fmt.Sprintf("%s(%s,%s,%s);", strings.TrimSpace(script), k, i, opened)
 }
 
 // WebView2 가 없을 때 기본 브라우저로 여는 화면

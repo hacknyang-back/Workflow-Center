@@ -104,3 +104,14 @@ func TestBackup(t *testing.T) {
 		}
 	}
 }
+
+func TestBridge(t *testing.T) {
+	a, b := newKey(), newKey()
+	if len(a) != 64 || a == b || !sameKey(a, a) || sameKey(a, b) || sameKey("", "") || sameKey("", a) {
+		t.Error("열쇠가 이상하다")
+	}
+	got := bridgeWith("((A)=>{})\n", `k"1`, fileURL(`C:\사용자\#1\guide.html`), openedInParts(&opened{`</script>".hnflow`, "x"}, 1))
+	if want := `((A)=>{})("k\"1","file:///C:/%EC%82%AC%EC%9A%A9%EC%9E%90/%231/guide.html",{"name":"\u003c/script\u003e\".hnflow","parts":1});`; got != want {
+		t.Errorf("%s\n%s", got, want)
+	}
+}

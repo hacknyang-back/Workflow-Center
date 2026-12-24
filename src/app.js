@@ -231,7 +231,7 @@ addEventListener('drop', (e) => {
   app.openFile(files[0]);
 });
 // Windows 프로그램에서는 흐름 안의 주소를 기본 브라우저로 넘긴다
-document.addEventListener('click', (e) => { const a = self.hnOpenLink && e.target.closest?.('a[href^="http"]'); if (a) { e.preventDefault(); self.hnOpenLink(a.href); } });
+for (const k of ['click', 'auxclick']) document.addEventListener(k, (e) => { const a = self.hnOpenLink && e.button < 2 && e.target.closest?.('a[href^="http"]'); if (a) { e.preventDefault(); self.hnOpenLink(a.href); } }); // 가운데 단추로 눌러도 창 안에 바깥 페이지를 띄우지 않는다
 store.onOtherWindow(async (what, id) => {
   const v = app.view; if (what === 'doc') { if (v instanceof Editor && v.doc.id === id && !v.dirty && !app.saver?.busy && !document.querySelector('dialog[open]') && store.hasDoc(id)) { const at = v.ids()[0] || null; await app.edit(id, at); toast(t('other.loaded')); } else if (v instanceof Home) v.reload(); }
   else if (what === 'runs' && v instanceof Reader && v.top.id === id) v.sync(await store.loadRuns(v.top, v.subs)); else if (v instanceof Track) v.reload();

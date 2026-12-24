@@ -173,7 +173,11 @@ func main() {
 	}
 	hwnd := uintptr(w.Window())
 	// 저장 창은 따로 띄운다. 화면이 보낸 신호를 처리하는 도중에 창을 열면 WebView2 가 멈출 수 있다.
-	must(w.Bind("_hnSave", func(id int, name, text string) {
+	key := newKey()
+	must(w.Bind("_hnSave", func(k string, id int, name, text string) {
+		if !sameKey(k, key) {
+			return
+		}
 		go func() {
 			res := map[string]string{}
 			if clean, ok := safeName(name); !ok {
@@ -188,10 +192,14 @@ func main() {
 			w.Dispatch(func() { w.Eval(fmt.Sprintf("self._hnDone(%d,%s)", id, b)) })
 		}()
 	}))
-	must(w.Bind("hnOpenLink", openLink))
+	must(w.Bind("_hnOpenLink", func(k, raw string) {
+		if sameKey(k, key) {
+			openLink(raw)
+		}
+	}))
 	parts := split(op, 1<<19)
-	must(w.Bind("hnPart", func(i int) string {
-		if i < 0 || i >= len(parts) {
+	must(w.Bind("_hnPart", func(k string, i int) string {
+		if !sameKey(k, key) || i < 0 || i >= len(parts) {
 			return ""
 		}
 		return parts[i]
@@ -200,15 +208,26 @@ func main() {
 	backups := filepath.Join(dir, "backup")
 	var reading *opened
 	var pieces []string
-	must(w.Bind("hnBackup", func(text string) string {
+	must(w.Bind("_hnBackup", func(k, text string) string {
+		if !sameKey(k, key) {
+			return "허락되지 않은 부름입니다."
+		}
 		if err := writeBackup(backups, text, time.Now()); err != nil {
 			log.Print("백업: ", err)
 			return err.Error()
 		}
 		return ""
 	}))
-	must(w.Bind("hnBackups", func() []backupInfo { return listBackups(backups) }))
-	must(w.Bind("hnBackupPart", func(name string, i int) string {
+	must(w.Bind("_hnBackups", func(k string) []backupInfo {
+		if !sameKey(k, key) {
+			return nil
+		}
+		return listBackups(backups)
+	}))
+	must(w.Bind("_hnBackupPart", func(k, name string, i int) string {
+		if !sameKey(k, key) {
+			return ""
+		}
 		if i == 0 || reading == nil || reading.Name != name {
 			reading, pieces = nil, nil
 			o, err := readBackup(backups, name)
@@ -223,7 +242,7 @@ func main() {
 		}
 		return pieces[i]
 	}))
-	w.Init(`(()=>{const wait={};let n=0;self._hnDone=(id,r)=>{const p=wait[id];delete wait[id];if(p)r.error?p[1](new Error(r.error)):p[0](r.path||'')};self.hnSaveFile=(name,text)=>new Promise((a,b)=>{wait[++n]=[a,b];_hnSave(n,name,text)})})();self.hnOpened=` + openedInParts(op, len(parts)) + `;`)
+	w.Init(bridgeWith(bridge, key, fileURL(index), openedInParts(op, len(parts))))
 	if report != "" {
 		must(w.Bind("_hnLog", func(s string) { log.Print(s) }))
 		must(w.Bind("_hnReport", func(s string) {

@@ -10,5 +10,8 @@ var page string
 //go:embed gen/title.txt
 var title string
 
+//go:embed bridge.js
+var bridge string
+
 //go:embed selftest.js
 var selftest string

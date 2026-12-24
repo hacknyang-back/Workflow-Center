@@ -15,7 +15,7 @@
         // 바깥 폴더에 백업이 생기고, 나누어 읽어도 그대로인지
         const press = async (what, q, name) => (await until(what, () => [...document.querySelectorAll(q)].find((b) => b.textContent.includes(name) && !b.disabled))).click();
         $('.logo').click(); await press('백업 창', '.home-tools button', '백업'); await press('지금 백업', 'dialog button', '지금 백업'); await until('백업 알림', () => $('.toast')); const baks = await until('바깥 백업', async () => { const l = await hnBackups(); return l.length && l; });
-        r.backups = baks.map((b) => b.name); r.badName = await hnBackupPart('..\\log.txt', 0); let text = ''; for (let i = 0; ; i++) { const p = await hnBackupPart(baks[0].name, i); if (!p) break; text += p; } const bak = JSON.parse(text); r.backup = [bak.format, bak.docs.length, Object.values(bak.files).map((x) => atob(x).length)];
+        r.backups = baks.map((b) => b.name); r.badName = await hnBackupPart('..\\log.txt', 0); r.noKey = [await _hnBackups('x'), await _hnBackupPart('', baks[0].name, 0)]; let text = ''; for (let i = 0; ; i++) { const p = await hnBackupPart(baks[0].name, i); if (!p) break; text += p; } const bak = JSON.parse(text); r.backup = [bak.format, bak.docs.length, Object.values(bak.files).map((x) => atob(x).length)];
         $('dialog[open]').close(); $('.flow .face').click(); await until('다시 읽기', () => document.querySelectorAll('.nd').length);
         const out = async (kind) => { [...document.querySelectorAll('.bar button')].find((b) => b.textContent.includes('내보내기')).click(); (await until('내보내기 창 ' + kind, () => $(`[data-out=${kind}]`))).click(); await until(kind + ' 내보내기', () => !$('dialog[open]')); r[kind] = true; };
         await out('html'); await out('png'); await wait(3000);

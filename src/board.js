@@ -14,6 +14,7 @@ const snap = (v) => Math.round(v / GRID) * GRID;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const MANY = 300; // 칸이 이보다 많으면 화면 밖의 칸은 속을 그리지 않는다
+const TINY = 0.2; // 그때 이보다 작게 보면 글자를 읽을 수 없어 색만 칠한다
 
 export class Board {
   // on: tap(id, event), open(id), blank(), pickEdge(id), pickArea(id), fold(areaId), move(ids, dx, dy, areaId), connect(from, to, point), next(from), create(point), resize(areaId, w, h), marquee(ids)
@@ -40,6 +41,7 @@ export class Board {
     if (fresh) { this.routes = routeAll(doc, this.sizes); this.shape = shape; }
     const f = document.activeElement, keep = f && this.nodes.contains(f) ? f.closest('.nd')?.dataset.id : null; this.kept = new Map(); this.els.clear();
     const els = doc.nodes.map((n) => { const key = keys.get(n.id), was = old.get(n.id), el = !this.badge && was && was[0] === key ? was[1] : this.drawNode(n); this.kept.set(n.id, [key, el, this.sizes.get(n.id)]); this.els.set(n.id, el); return el; }), now = this.nodes.children;
+    for (const n of doc.nodes) { const was = old.get(n.id)?.[1], el = this.els.get(n.id); if (was && was !== el && was.parentNode === this.nodes) was.replaceWith(el); } // 바뀐 칸만 그 자리에서 갈아 끼운다
     if (now.length !== els.length || els.some((el, i) => now[i] !== el)) { els.forEach((el, i) => { if (now[i] !== el) this.nodes.insertBefore(el, now[i] || null); }); while (now.length > els.length) this.nodes.lastChild.remove(); }
     const areas = JSON.stringify(doc.areas); if (areas !== this.areaKey) { this.areaKey = areas; this.drawAreas(); }
     const tags = doc.edges.map((e) => e.label).join('\n'); if (fresh || tags !== this.tagKey) { this.tagKey = tags; this.drawLines(); }
@@ -104,7 +106,7 @@ export class Board {
   // ── 보는 자리 ──
   apply() {
     const { x, y, z } = this.cam; this.world.style.setProperty('transform', `translate(${x}px,${y}px) scale(${z})`); const g = GRID * (z < 0.55 ? 2 : 1) * z * (z < 0.25 ? 2 : 1);
-    this.el.style.setProperty('background-size', `${g}px ${g}px`); this.el.style.setProperty('background-position', `${x - g / 2}px ${y - g / 2}px`); this.el.classList.toggle('far', z < 0.5); this.cull(); this.mini?.frame(); this.on.zoom?.(z);
+    this.el.style.setProperty('background-size', `${g}px ${g}px`); this.el.style.setProperty('background-position', `${x - g / 2}px ${y - g / 2}px`); this.el.classList.toggle('far', z < 0.5); this.el.classList.toggle('tiny', z < TINY && this.els.size >= MANY); this.cull(); this.mini?.frame(); this.on.zoom?.(z);
   }
   // 칸이 아주 많을 때 화면 밖의 칸은 속을 그리지 않는다. 칸 자체는 남아 있어 키보드로 갈 수 있다.
   cull(all = false) {

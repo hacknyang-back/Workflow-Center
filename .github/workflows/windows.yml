@@ -1,5 +1,6 @@
 # 진짜 Windows 에서 만들고, 창을 띄워 열기와 저장까지 스스로 확인하고, v 로 시작하는 태그면 릴리스 초안에 올린다.
-# 바깥 액션을 쓰지 않는다(러너에 있는 git, node, go, gh 만 쓴다).
+# 러너에 있는 git, node, go, gh 를 쓴다. 바깥 액션은 파일을 넘기는 upload-artifact 하나뿐이고, 바뀌지 않게 커밋으로 고정했다.
+# 만드는 작업은 읽기만 할 수 있다. 저장소에 쓸 수 있는 것은 태그일 때만 도는 릴리스 작업이고, 거기서는 받은 코드를 하나도 돌리지 않는다.
 name: windows
 on:
   push: { branches: [main], tags: ['v*'] }
@@ -10,7 +11,6 @@ jobs:
   build:
     runs-on: windows-latest
     timeout-minutes: 20
-    permissions: { contents: write }
     defaults: { run: { shell: bash } }
     steps:
       - name: 소스 받기
@@ -20,8 +20,8 @@ jobs:
           git -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)" fetch -q --depth 1 origin "$GITHUB_REF"
           git checkout -q FETCH_HEAD
       - name: NSIS 확인
-        run: '[ -f "/c/Program Files (x86)/NSIS/makensis.exe" ] || choco install nsis -y --no-progress'
-      - run: npm ci && npm test && npm run build
+        run: '[ -f "/c/Program Files (x86)/NSIS/makensis.exe" ] || choco install nsis --version 3.13.0 -y --no-progress'
+      - run: npm ci --ignore-scripts && npm test && npm run build
       - run: node tools/export-examples.mjs && node tools/build-windows.mjs && go version && sha256sum dist/guide.html dist/*.exe
       - name: 설치하고, 진짜 창에서 열고 저장해 보기
         run: |
@@ -30,7 +30,8 @@ jobs:
           node tests/windows/make-big.mjs out/big.hnflow
           "$EXE" --selftest "$O\\home.json" || echo "exit $?"; cat "$D/log.txt"
           "$EXE" --selftest "$O\\file.json" "$O\\big.hnflow" || echo "exit $?"; cat "$D/log.txt"
-          mv "$D/webview" "$D/webview-gone"  # 브라우저 저장소가 통째로 사라진 것처럼
+          # 브라우저 저장소가 통째로 사라진 것처럼 치운다. 창이 닫힌 뒤에도 WebView2 가 잠깐 폴더를 잡고 있어 기다린다
+          for i in $(seq 30); do mv "$D/webview" "$D/webview-gone" 2>/dev/null && break; sleep 1; done; [ ! -e "$D/webview" ]
           "$EXE" --selftest "$O\\back.json" || echo "exit $?"; cat "$D/log.txt"; ls -la "$D/backup"
           node tests/windows/check.mjs out "$USERPROFILE/Downloads"
       - name: 창 모습 찍기
@@ -50,10 +51,23 @@ jobs:
         run: |
           MSYS_NO_PATHCONV=1 "$LOCALAPPDATA/Programs/HackNyang/hnflow/uninstall.exe" /S; sleep 5
           [ ! -e "$LOCALAPPDATA/Programs/HackNyang/hnflow/HackNyang-WFC.exe" ] && [ -d "$LOCALAPPDATA/HackNyang/hnflow/webview" ]
-      - name: 태그면 릴리스 초안에 올리기
+      - name: 태그면 릴리스에 올릴 파일 모으기
         if: startsWith(github.ref, 'refs/tags/v')
-        env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           [ "$GITHUB_REF_NAME" = "v$(node -p 'require("./brand.json").version')" ]
-          (cd dist && cp guide.html HackNyang-WFC.html && sha256sum HackNyang-* > SHA256SUMS)
-          gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --draft --title "$GITHUB_REF_NAME" --generate-notes dist/HackNyang-* dist/SHA256SUMS
+          cd dist && cp guide.html HackNyang-WFC.html && sha256sum HackNyang-* > SHA256SUMS && cat SHA256SUMS
+      - if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: release, path: "dist/HackNyang-*\ndist/SHA256SUMS", if-no-files-found: error, retention-days: 3 }
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: { contents: write, actions: read }
+    steps:
+      - name: 파일을 받아 확인하고 릴리스 초안에 올리기
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n release -D files && cd files && sha256sum -c SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --verify-tag --draft --title "$GITHUB_REF_NAME" --generate-notes HackNyang-* SHA256SUMS
