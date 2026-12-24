@@ -8,5 +8,6 @@ assert.ok(file.board >= 10, '두 번 눌러 연 파일이 떴다'); assert.equal
 const saved = readFile(readFileSync(join(dir, 'file-saved.html'), 'utf8')); assert.equal(saved.doc.title, '큰 파일이 붙은 흐름'); assert.deepEqual([...saved.files.values()].map((b) => b.size), [big, big], '붙은 파일이 그대로 저장됐다');
 assert.equal(file.backups.length, 1); assert.match(file.backups[0], /^backup-\d{8}\.hnback$/); assert.equal(file.badName, '', '다른 파일은 읽지 못한다'); assert.deepEqual(file.noKey, [null, ''], '열쇠 없이 부르면 아무것도 주지 않는다'); assert.deepEqual(file.backup, ['hacknyang-backup', 1, [big, big]], '바깥 백업에 붙은 파일까지 있다');
 const back = json('back.json'); console.log(back); assert.deepEqual(back.errors, []); assert.equal(back.stored, 1, '저장소가 사라져도 되살렸다'); assert.deepEqual(back.blobs, [big, big]);
+for (const [n, r] of Object.entries({ home, file, back })) assert.equal(r.echoed, 0, n + ': 화면이 보낸 말이 화면으로 되돌아오지 않는다');
 const png = readdirSync(downloads).filter((n) => n.endsWith('.png')); assert.equal(png.length, 1, '그림이 내려받기 폴더에 있다'); assert.ok(statSync(join(downloads, png[0])).size > 20000);
 console.log('Windows 확인 통과');

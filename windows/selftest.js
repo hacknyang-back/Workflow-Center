@@ -4,6 +4,7 @@
   const until = async (what, f, ms = 40000) => { const t = Date.now(); _hnLog('기다림: ' + what); for (;;) { const v = await f(); if (v) return v; if (Date.now() - t > ms) throw new Error('되지 않음: ' + what); await wait(100); } };
   addEventListener('error', (e) => errors.push(e.message)); addEventListener('unhandledrejection', (e) => errors.push(String(e.reason)));
   document.addEventListener('securitypolicyviolation', (e) => errors.push('CSP ' + e.violatedDirective + ' ' + e.blockedURI));
+  let echoed = self.chrome?.webview ? 0 : null; self.chrome?.webview?.addEventListener('message', () => { echoed++; }); // 화면이 보낸 말(열쇠가 들어 있다)이 화면으로 되돌아오면 센다
   addEventListener('load', async () => {
     const r = { webview2: true, title: document.title, errors };
     try {
@@ -29,6 +30,6 @@
         await document.fonts.load('16px "HN Guide Text"', '가'); r.fonts = document.fonts.check('16px "HN Guide Text"', '가'); localStorage.setItem('selftest', '1'); r.store = localStorage.getItem('selftest') === '1'; localStorage.removeItem('selftest'); r.size = [innerWidth, innerHeight, devicePixelRatio];
       }
     } catch (e) { errors.push(e.message); }
-    _hnReport(JSON.stringify(r));
+    r.echoed = echoed; _hnReport(JSON.stringify(r));
   });
 })();

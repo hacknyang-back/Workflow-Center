@@ -1,5 +1,6 @@
 // Windows 프로그램과 화면 사이의 통로(windows/bridge.js): 우리 화면에만 열리는가
 import test from 'node:test'; import assert from 'node:assert/strict'; import vm from 'node:vm'; import { readFileSync } from 'node:fs';
+import { noEcho } from '../tools/no-echo.mjs';
 const script = readFileSync(new URL('../windows/bridge.js', import.meta.url), 'utf8'), INDEX = 'file:///C:/Users/a%20b/AppData/Local/HackNyang/hnflow/guide.html', RAW = ['_hnSave', '_hnOpenLink', '_hnPart', '_hnBackup', '_hnBackups', '_hnBackupPart'];
 function page(href, { framed = false } = {}) {
   const calls = [], w = { URL, Promise, Error, location: { href } }; for (const k of RAW) w[k] = (...a) => { calls.push([k, ...a]); return k; }; w.self = w; w.top = framed ? {} : w;
@@ -16,4 +17,8 @@ test('다른 페이지에는 아무것도 건네지 않는다', () => {
   for (const [href, o] of [['https://example.com/'], ['file:///C:/Users/a%20b/Downloads/guide.html'], [INDEX + '?x'], [INDEX.replace('guide', 'Guide')], ['about:blank'], [INDEX, { framed: true }]]) {
     const { w, calls } = page(href, o); for (const k of ['hnSaveFile', 'hnOpenLink', 'hnPart', 'hnBackup', 'hnBackups', 'hnBackupPart', 'hnOpened', '_hnDone']) assert.equal(w[k], undefined, href + ' ' + k); assert.deepEqual(calls, []);
   }
+});
+test('창을 띄우는 부품에서 말을 되돌려 보내는 곳만 빼고, 못 찾으면 멈춘다', () => {
+  const head = 'func (e *Chromium) MessageReceived() uintptr {\n', echo = '\t_, _, _ = sender.vtbl.PostWebMessageAsString.Call(\n\t\tuintptr(unsafe.Pointer(sender)),\n\t\tuintptr(unsafe.Pointer(message)),\n\t)\n', tail = '\twindows.CoTaskMemFree(unsafe.Pointer(message))\n\treturn 0\n}\n';
+  assert.equal(noEcho(head + echo + tail), head + tail); for (const bad of [head + tail, head + echo + echo + tail, head + echo + '\tsender.vtbl.PostWebMessageAsJSON.Call()\n' + tail]) assert.throws(() => noEcho(bad), /go-webview2 가 바뀌었습니다/);
 });

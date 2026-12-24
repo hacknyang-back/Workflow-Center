@@ -1,5 +1,5 @@
 // 묶은 파일을 진짜 브라우저로 눌러 본다. 장면마다 따로 열어 한꺼번에 돌린다.
-// 쓰는 법: node tests/e2e/run.mjs [장면 이름...]   BROWSER=firefox 도 된다
+// 쓰는 법: node tests/e2e/run.mjs [장면 이름...]  BROWSER=firefox 도 된다. 느린 컴퓨터에서는 AT_ONCE=4 처럼 한꺼번에 돌릴 수를 줄인다
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, readFileSync, mkdirSync, existsSync } from 'node:fs';
@@ -11,10 +11,12 @@ const APP = 'file://' + new URL('../../dist/guide.html', import.meta.url).pathna
 if (shots) mkdirSync(shots, { recursive: true });
 const browser = await pw[process.env.BROWSER || 'chromium'].launch({ env: { ...process.env, LC_ALL: 'C.UTF-8' } }); // 글자 설정이 없으면 한글 파일 이름이 download 로 바뀐다
 
+// Firefox 가 제 안에서 일의 차례를 바꿨다고 알리는 말이다. Firefox 163 에서 고쳤다(bugzilla.mozilla.org 2093538). 이 말 하나만 넘긴다
+const theirs = (s) => process.env.BROWSER === 'firefox' && s.includes('The execution of microtasks on this page was reordered to avoid unsafe execution');
 async function open(url = APP, { w = 1440, h = 900, ctx, still = true } = {}) {
   const c = ctx || await browser.newContext({ viewport: { width: w, height: h }, acceptDownloads: true, reducedMotion: still ? 'reduce' : 'no-preference' }), p = await c.newPage();
   p.setDefaultTimeout(6000); p.errors = []; p.requests = [];
-  p.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') p.errors.push(m.text()); }); p.on('pageerror', (e) => p.errors.push(String(e.stack)));
+  p.on('console', (m) => { if ((m.type() === 'error' || m.type() === 'warning') && !theirs(m.text())) p.errors.push(m.text()); }); p.on('pageerror', (e) => p.errors.push(String(e.stack)));
   p.on('request', (r) => { if (!/^(file|data|blob):/.test(r.url())) p.requests.push(r.url()); });
   await p.goto(url); await p.waitForSelector('#app > *'); return p;
 }
@@ -341,9 +343,11 @@ const scenes = {
   },
 };
 
-const want = process.argv.slice(2), run = Object.entries(scenes).filter(([n]) => !want.length || want.some((x) => n.includes(x)));
+const only = (process.env.BROWSER || 'chromium') !== 'chromium' ? '가벼움' : ''; if (only) console.log(`건너뜀: ${only} (재는 도구가 Chromium 에만 있다)`);
+const want = process.argv.slice(2), run = Object.entries(scenes).filter(([n]) => n !== only && (!want.length || want.some((x) => n.includes(x))));
 const one = async ([n, f]) => { try { await f(); return [n]; } catch (e) { return [n, e]; } };
-const t0 = Date.now(), res = await Promise.all(run.filter(([n]) => n !== '가벼움').map(one)); for (const r of run.filter(([n]) => n === '가벼움')) res.push(await one(r)); // 재는 장면은 혼자 돌린다
+const t0 = Date.now(), todo = run.filter(([n]) => n !== '가벼움'), res = Array(todo.length); let next = 0;
+await Promise.all(Array.from({ length: +process.env.AT_ONCE || todo.length }, async () => { for (let i; (i = next++) < todo.length;) res[i] = await one(todo[i]); })); for (const r of run.filter(([n]) => n === '가벼움')) res.push(await one(r)); // 재는 장면은 혼자 돌린다
 await browser.close(); let bad = 0;
 for (const [n, e] of res) { if (e) bad++; console.log((e ? 'FAIL ' : 'ok   ') + n + (e ? '\n     ' + String(e.stack || e).split('\n').slice(0, 9).join('\n     ') : '')); }
 console.log(`${res.length - bad} / ${res.length} 통과, ${((Date.now() - t0) / 1000).toFixed(1)}초`); process.exit(bad ? 1 : 0);
