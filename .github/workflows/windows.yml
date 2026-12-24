@@ -45,6 +45,8 @@ jobs:
           # 문서 폴더(지금 폴더)와 프로그램 폴더 두 곳에 넣고 켠다
           cp out/plant/WebView2Loader.dll "$APP/"; (cd out/plant && "$APP/HackNyang-WFC.exe" --selftest "$O\\plant.json" || echo "exit $?"); rm "$APP/WebView2Loader.dll"
           [ -s out/plant.json ] && [ ! -e out/planted.txt ] && echo '옆에 둔 DLL 을 싣지 않았다'
+      - name: 프로그램을 켜 둔 채 새 판을 설치해 보기
+        run: pwsh -NoProfile -File tests/windows/running.ps1 dist/HackNyang-WFC-Setup.exe
       - name: 창 모습 찍기
         if: always()
         shell: pwsh
@@ -66,7 +68,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
           [ "$GITHUB_REF_NAME" = "v$(node -p 'require("./brand.json").version')" ]
-          cd dist && cp guide.html HackNyang-WFC.html && sha256sum HackNyang-* > SHA256SUMS && cat SHA256SUMS
+          cd dist && cp guide.html HackNyang-WFC.html && cp ../THIRD-PARTY.txt HackNyang-WFC-THIRD-PARTY.txt && sha256sum HackNyang-* > SHA256SUMS && cat SHA256SUMS
       - if: startsWith(github.ref, 'refs/tags/v')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: release, path: "dist/HackNyang-*\ndist/SHA256SUMS", if-no-files-found: error, retention-days: 3 }
