@@ -10,11 +10,11 @@ import { routeAll, pathOf, lengthOf, along, labelSpots } from '../src/lines.js';
 const raw = (o = {}) => ({ format: M.FORMAT, v: 2, title: 'T', nodes: [{ id: 'a', kind: 'start', title: '시작' }, { id: 'b', kind: 'step', title: 'B' }, { id: 'c', kind: 'branch', title: 'C' }, { id: 'd', kind: 'step', title: 'D' }, { id: 'e', kind: 'end', title: '끝' }], edges: [{ from: 'a', to: 'b' }, { from: 'b', to: 'c' }, { id: 'yes', from: 'c', to: 'd', label: '예' }, { id: 'no', from: 'c', to: 'e', label: '아니요' }, { from: 'd', to: 'e' }], ...o });
 
 test('다른 형식과 버전은 까닭을 말하고 거절한다', () => {
-  assert.throws(() => M.normalize({}), /업무 흐름 파일이 아닙니다/); assert.throws(() => M.normalize(null), /업무 흐름/); assert.throws(() => M.normalize(raw({ v: 3 })), /더 새로운 버전/); assert.throws(() => M.normalize(raw({ v: 1 })), /첫 시험판/);
+  assert.throws(() => M.normalize({}), /업무 흐름 파일이 아닙니다/); assert.throws(() => M.normalize(null), /업무 흐름/); assert.throws(() => M.normalize(raw({ v: 4 })), /더 새로운 버전/); assert.throws(() => M.normalize(raw({ v: 1 })), /첫 시험판/);
 });
 test('정리한 문서는 다시 정리해도 같다', () => { for (const d of [M.normalize(raw()), ...EXAMPLES]) assert.deepEqual(M.normalize(structuredClone(d)), d); });
 test('모르는 칸, 이상한 값, 넘치는 양은 버린다', () => {
-  const d = M.normalize(raw({ evil: 1, nodes: [{ id: '__proto__', kind: 'constructor', title: 7, icon: 'toString', color: 'valueOf', x: 1e99, y: NaN, blocks: [{ type: 'script' }, null, { type: 'text', text: 'ok\u202e\u0000', onclick: 'x' }] }, { id: 'n', kind: 'note', title: '가\n나', blocks: [{ type: 'text', text: 'x' }] }, ...Array.from({ length: 500 }, () => ({}))], edges: [{ from: 'zz', to: 'n' }, 5], areas: [{ w: -5, h: 1e9 }] }));
+  const d = M.normalize(raw({ evil: 1, nodes: [{ id: '__proto__', kind: 'constructor', title: 7, icon: 'toString', color: 'valueOf', x: 1e99, y: NaN, blocks: [{ type: 'script' }, null, { type: 'text', text: 'ok\u202e\u0000', onclick: 'x' }] }, { id: 'n', kind: 'note', title: '가\n나', blocks: [{ type: 'text', text: 'x' }] }, ...Array.from({ length: 1500 }, () => ({}))], edges: [{ from: 'zz', to: 'n' }, 5], areas: [{ w: -5, h: 1e9 }] }));
   assert.equal(d.evil, undefined); assert.equal(d.nodes.length, M.MAX.nodes); const [a, n] = d.nodes; assert.notEqual(a.id, '__proto__'); assert.equal(a.kind, 'step'); assert.equal(a.title, ''); assert.equal(a.icon, 'doc'); assert.equal(a.color, 'teal'); assert.ok(Number.isFinite(a.x) && Math.abs(a.x) <= 20000 && Number.isFinite(a.y)); assert.equal(a.blocks.length, 1); assert.deepEqual(Object.keys(a.blocks[0]), ['id', 'type', 'text']); assert.equal(a.blocks[0].text, 'ok'); assert.equal(n.title, '가\n나'); assert.deepEqual(n.blocks, []); assert.deepEqual(d.edges, []); assert.ok(d.areas[0].w >= 120 && d.areas[0].h <= 20000);
   assert.equal({}.kind, undefined);
 });

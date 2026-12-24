@@ -9,8 +9,9 @@
     try {
       if (self.hnOpened) {
         r.board = await until('연 파일이 화면에 뜨기', () => document.querySelectorAll('.nd').length);
-        r.stored = Object.keys(localStorage).filter((k) => k.startsWith('hnflow.doc.')).length;
-        r.blobs = await new Promise((ok) => { const q = indexedDB.open('hnflow', 1); q.onsuccess = () => { const g = q.result.transaction('files').objectStore('files').getAll(); g.onsuccess = () => { q.result.close(); ok(g.result.map((b) => b.size)); }; }; });
+        const all = (name, store) => new Promise((ok) => { const q = indexedDB.open(name); q.onsuccess = () => { const g = q.result.transaction(store).objectStore(store).getAll(); g.onsuccess = () => { q.result.close(); ok(g.result); }; }; });
+        r.stored = (await all('hnflow-docs', 'docs')).length;
+        r.blobs = (await all('hnflow', 'files')).map((b) => b.size);
         const out = async (kind) => { [...document.querySelectorAll('.bar button')].find((b) => b.textContent.includes('내보내기')).click(); (await until('내보내기 창 ' + kind, () => $(`[data-out=${kind}]`))).click(); await until(kind + ' 내보내기', () => !$('dialog[open]')); r[kind] = true; };
         await out('html'); await out('png'); await wait(3000);
       } else {

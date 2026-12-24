@@ -1,107 +1,165 @@
 // 만드는 사람이 쓰는 화면
-import { h, btn, iconBtn, icon, modal, toast } from './dom.js';
+import './look.js';
+import { h, btn, iconBtn, icon, modal, toast, menuBtn } from './dom.js';
+import { addWords, t } from './i18n.js';
+import { WORDS_APP } from './words-app.js';
 import { BRAND } from './brand.js';
 import { Home } from './home.js';
 import { Reader } from './reader.js';
 import { Editor } from './editor.js';
+import { Present } from './present.js';
+import { findBox } from './find.js';
+import { settingsBox } from './settings.js';
 import { EXAMPLES, isExample } from './examples/index.js';
-import { blankDoc, normalize, uid, review, mimeOf, extOf } from './model.js';
-import { listDocs, allReadable, loadDoc, saveDoc, deleteDoc, loadRuns, saveRuns, onOtherWindow } from './store.js';
-import { toHtml, toPlain, packFiles, readFile, fileName, saveFile, saveError } from './share.js';
+import { blankDoc, normalize, uid, review, mimeOf, extOf, flowsOf, usesNew } from './model.js';
+import * as store from './store.js';
+import { toHtml, toPlain, packFiles, readFile, fileName, saveFile, saveError, gatherSubs } from './share.js';
 import { getFile, putFile, sweep, fileIds } from './files.js';
+import { resolve } from './vars.js';
 import { textToDoc } from './text.js';
 import { toPng } from './paint.js';
 import { printRun } from './print.js';
 
-const root = document.getElementById('app'), OPEN = 34e6;
+addWords(WORDS_APP);
+const root = document.getElementById('app'), OPEN = 60e6;
 const mark = () => { const m = h('span.mark', { 'aria-hidden': 'true' }); m.append(h('i'), h('i'), h('i')); return m; };
+const plain = (d) => JSON.stringify({ ...toPlain(d), edited: '' });
+
+// 고치는 흐름 하나를 차례대로 저장한다. 그 사이 다른 창이 고쳤으면 덮어쓰지 않고 알린다.
+class Saver {
+  constructor(doc, rev, say, onClash) { Object.assign(this, { doc, rev, say, onClash }); this.busy = null; this.again = false; }
+  save() { if (this.stop) return; this.again = true; this.say('saving'); return (this.busy ||= this.loop().finally(() => { this.busy = null; })); }
+  async loop() {
+    while (this.again && !this.stop) {
+      this.again = false; const snap = structuredClone(this.doc);
+      try { const r = await store.saveDoc(snap, this.rev); if (r.clash) { this.stop = true; this.say('clash'); return this.onClash(r); } this.rev = r.rev; if (!this.again) { store.dropHot(this.doc.id); this.say('saved'); } } catch { store.keepHot(snap, this.rev); this.say('failed'); return app.full(); }
+    }
+  }
+}
 
 const app = {
-  view: null,
-  show(make, bar) { this.view?.destroy(); this.view = null; root.replaceChildren(bar); const host = h('main.host'); root.append(host); this.view = make(host); },
-  find(id) { return EXAMPLES.find((d) => d.id === id) || loadDoc(id); },
+  view: null, turn: 0,
+  show(make, bar) { this.view?.destroy(); this.view = null; this.saver = null; root.replaceChildren(bar); const host = h('main.host'); root.append(host); this.view = make(host); },
+  sample(id) { return EXAMPLES.find((d) => d.id === id) || null; },
+  async get(id) { return this.sample(id) || (await store.loadDoc(id)).doc || null; },
+  subsOf(doc) { return gatherSubs(doc, (id) => this.get(id)); },
   hash(v) { if (location.hash !== v) { this.skip = true; location.hash = v; } },
-  logo() { return h('button.logo', { type: 'button', onclick: () => this.home(), 'aria-label': '처음 화면' }, mark(), h('span', null, h('b', null, BRAND.product), h('small', null, `HackNyang ${BRAND.code}`))); },
+  logo() { return h('button.logo', { type: 'button', onclick: () => this.home(), 'aria-label': t('home.go') }, mark(), h('span', null, h('b', null, BRAND.product), h('small', null, `HackNyang ${BRAND.code}`))); },
+  // 화면을 바꾸기 전에 읽어 올 것이 있다. 그 사이 다른 화면으로 갔으면 그만둔다
+  async load(fn) { const turn = ++this.turn; this.view?.flush?.(); await this.saver?.busy; const v = await fn(); return turn === this.turn ? v : null; },
 
-  home() { this.hash('#home'); document.title = `HackNyang ${BRAND.code} ${BRAND.label}`; this.show((el) => new Home(el, this), h('header.bar', null, this.logo())); },
+  async home() { await this.load(async () => true); this.hash('#home'); document.title = `HackNyang ${BRAND.code} ${t('brand.label')}`; this.show((el) => new Home(el, this), h('header.bar', null, this.logo())); },
   bar(doc, mode, at, extra = []) {
     const mine = !isExample(doc.id), seg = (k, name, ic, fn) => h('button', { type: 'button', 'aria-pressed': String(mode === k), onclick: fn }, icon(ic, 17), h('span', null, name));
-    return h('header.bar', null, this.logo(), h('strong.dt', null, doc.title), extra[0], h('div.sp'), extra[1],
-      mine ? h('div.seg', { role: 'group', 'aria-label': '화면' }, seg('read', '보기', 'page', () => mode !== 'read' && (this.view.flush?.(), this.read(doc.id, at()))), seg('edit', '고치기', 'pen', () => mode !== 'edit' && this.edit(doc.id, at()))) : btn('가져와서 고치기', { onclick: () => this.copy(doc) }, 'pen'),
-      btn('내보내기', { class: 'main', onclick: () => { this.view.flush?.(); this.exportBox(doc); } }, 'out'));
+    return h('header.bar', null, this.logo(), h('strong.dt', null, resolve(doc).title), extra[0], h('div.sp'), extra[1],
+      mine ? h('div.seg', { role: 'group', 'aria-label': t('bar.view') }, seg('read', t('bar.read'), 'page', () => mode !== 'read' && this.read(doc.id, at())), seg('edit', t('bar.edit'), 'pen', () => mode !== 'edit' && this.edit(doc.id, at()))) : btn(t('take'), { onclick: () => this.copy(doc) }, 'pen'),
+      h('button.btn.wide-only', { type: 'button', onclick: () => this.present(doc, at()) }, icon('show', 18), h('span', null, t('show.name'))),
+      btn(t('out'), { class: 'main', onclick: () => { this.view.flush?.(); this.exportBox(doc); } }, 'out'),
+      menuBtn(t('more'), () => this.tools(doc, mode, at)));
   },
-  read(id, at = null) {
-    const doc = this.find(id); if (!doc) { toast('흐름을 찾을 수 없습니다.'); return this.home(); } this.hash('#read-' + id); document.title = doc.title;
-    const keep = (r) => { try { saveRuns(doc, r); } catch { this.full(); } };
-    this.show((el) => new Reader(el, doc, { runs: loadRuns(doc), saveRuns: keep, multi: true, at }), this.bar(doc, 'read', () => this.view.cur));
+  tools(doc, mode, at) { return [['show', t('show.name'), () => this.present(doc, at())], ['find', t('find'), () => this.find(), 'Ctrl+K'], ['look', t('look.title'), () => this.settings()]]; },
+  settings() { settingsBox({ onLang: () => this.route() }); },
+  find() { if (document.querySelector('.find-box')) return; findBox(async () => [...(await store.loadAll()).map(resolve), ...EXAMPLES], (id, node) => this.read(id, node)); },
+  async present(doc, at = null) { if (document.querySelector('.present')) return; const subs = await this.subsOf(doc); new Present(resolve(doc), { subs: new Map([...subs].map(([k, d]) => [k, resolve(d)])), at, onClose: (id) => { if (id && this.view instanceof Reader && this.view.doc.id === doc.id) this.view.go(id); } }); },
+  lost(r) { toast(t(r?.bad ? 'doc.damaged' : 'doc.lost')); return this.home(); },
+
+  async read(id, at = null) {
+    const got = await this.load(async () => { const r = this.sample(id) ? { doc: this.sample(id) } : await store.loadDoc(id); if (!r.doc) return r; const subs = await this.subsOf(r.doc); return { ...r, subs, runs: await store.loadRuns(r.doc, subs) }; }); if (!got) return; if (!got.doc) return this.lost(got);
+    const { doc, runs } = got, subs = new Map([...got.subs].map(([k, d]) => [k, resolve(d)])); this.hash('#read-' + id); document.title = resolve(doc).title; const fail = () => this.full();
+    const keeper = { change: (run, fn) => store.changeRun(id, run, fn).catch(fail), drop: (run) => store.dropRun(id, run.id).catch(fail) };
+    this.show((el) => new Reader(el, resolve(doc), { subs, runs, keeper, multi: true, at, onShow: () => this.present(doc) }), this.bar(doc, 'read', () => (this.view.path.length ? this.view.path[0].cur : this.view.cur)));
   },
-  edit(id, at = null) {
-    const doc = loadDoc(id); if (!doc) { toast('흐름을 찾을 수 없습니다.'); return this.home(); } this.hash('#edit-' + id); document.title = doc.title;
-    const state = h('span.saved', { role: 'status' }), un = iconBtn('undo', '되돌리기 (Ctrl+Z)', { onclick: () => this.view.back() }), re = iconBtn('redo', '다시 하기 (Ctrl+Y)', { onclick: () => this.view.forth() });
-    const bar = this.bar(doc, 'edit', () => this.view.ids()[0] || null, [state, h('div.pairb', null, un, re)]), title = bar.querySelector('.dt');
-    const sync = () => { const v = this.view; title.textContent = document.title = doc.title; un.disabled = !v || !v.undo.length; re.disabled = !v || !v.redo.length; if (v?.dirty) state.textContent = '저장하는 중'; };
-    this.show((el) => new Editor(el, doc, { at, folders: [...new Set(listDocs().map((d) => d.folder).filter(Boolean))], onState: sync, save: (d) => { try { saveDoc(d); state.textContent = '저장됨'; } catch { state.textContent = '저장 못 함'; this.full(); } } }), bar); sync();
+  async edit(id, at = null) {
+    const got = await this.load(() => store.loadDoc(id)); if (!got) return; if (!got.doc) return this.lost(got);
+    const { doc, rev } = got; this.hash('#edit-' + id); document.title = doc.title;
+    const state = h('span.saved', { role: 'status' }), un = iconBtn('undo', t('ed.undo.tip'), { onclick: () => this.view.back() }), re = iconBtn('redo', t('ed.redo.tip'), { onclick: () => this.view.forth() });
+    const bar = this.bar(doc, 'edit', () => this.view.ids()[0] || null, [state, h('div.pairb', null, un, re)]), title = bar.querySelector('.dt'), saver = new Saver(doc, rev, (k) => { state.textContent = t('save.' + k); state.classList.toggle('bad', k === 'failed' || k === 'clash'); }, (r) => this.clash(doc, r));
+    const sync = () => { const v = this.view; title.textContent = document.title = doc.title; un.disabled = !v || !v.undo.length; re.disabled = !v || !v.redo.length; if (v?.dirty) state.textContent = t('save.saving'); };
+    this.show((el) => new Editor(el, doc, { at, folders: store.folderNames(), flows: () => store.listHeads(), onState: sync, save: () => saver.save(), openFlow: (x) => this.edit(x), newFlow: async (name) => { const d = blankDoc(name); return (await this.store(d)) ? d.id : null; } }), bar); this.saver = saver; sync();
   },
-  full() { toast('저장 공간이 가득 찼습니다. 안 쓰는 흐름을 지우거나 파일로 내보내 주세요.'); },
-  store(doc) { try { saveDoc(doc); return true; } catch { this.full(); return false; } },
-  create() { const d = blankDoc(); if (this.store(d)) this.edit(d.id); },
-  adopt(doc) { if (this.store(doc)) this.edit(doc.id); },
-  remove(id) { deleteDoc(id); },
-  copy(doc, open = true) { const c = normalize({ ...structuredClone(doc), id: uid('d'), title: open ? doc.title : doc.title.slice(0, 74) + ' 복사본', edited: new Date().toISOString() }); if (this.store(c) && open) this.edit(c.id); },
+  // 두 창에서 함께 고쳤을 때: 어느 쪽도 조용히 잃지 않게 묻는다
+  clash(doc, r) {
+    let done = false; const mine = structuredClone(doc), end = async (fn) => { done = true; d.close(); await fn(); };
+    const apart = async () => { const c = normalize({ ...mine, id: uid('d'), title: mine.title.slice(0, 66) + ' ' + t('clash.mine') }); if (await this.store(c)) { await this.edit(c.id); toast(t('clash.apart.done')); } };
+    const d = modal(t('clash.title'), [h('p', null, t(r.gone ? 'clash.gone' : 'clash.text', { n: mine.title })), h('p.dim', null, t('clash.tip'))], [
+      !r.gone && btn(t('clash.theirs'), { class: 'ghost', onclick: () => end(async () => { this.saver = null; await this.edit(doc.id); }) }),
+      btn(t(r.gone ? 'clash.back' : 'clash.over'), { onclick: () => end(async () => { const s = await store.saveDoc(mine, 0, { force: true }).catch(() => null); if (!s) return this.full(); await this.edit(doc.id); }) }),
+      btn(t('clash.apart'), { class: 'main', onclick: () => end(apart) })]); d.addEventListener('close', () => { if (!done) apart(); }); // 그냥 닫아도 잃지 않는다
+  },
+  full() { toast(t('save.full')); },
+  async store(doc, rev = 0) { try { const r = await store.saveDoc(doc, rev); return !!r.ok; } catch { this.full(); return false; } },
+  async create() { const d = blankDoc(); if (await this.store(d)) this.edit(d.id); },
+  async adopt(doc) { if (await this.store(doc)) this.edit(doc.id); },
+  async copy(doc, open = true) { const c = normalize({ ...structuredClone(doc), id: uid('d'), title: open ? doc.title : doc.title.slice(0, 74) + ' ' + t('copy.of'), edited: new Date().toISOString() }); if (await this.store(c) && open) return this.edit(c.id); },
 
   chooseFile() { const i = h('input', { type: 'file', accept: '.html,.htm,.hnflow,.json,.txt', hidden: true, onchange: () => { if (i.files[0]) this.openFile(i.files[0]); i.remove(); } }); document.body.append(i); i.click(); },
-  async openFile(file) { try { if (file.size > OPEN) throw new Error('파일이 너무 큽니다. 34MB까지 열 수 있습니다.'); await this.openText(await file.text(), file.name); } catch (e) { modal('파일을 열 수 없습니다', h('p', null, e.message)); } },
+  async openFile(file) { try { if (file.size > OPEN) throw new Error(t('bad.big')); await this.openText(await file.text(), file.name); } catch (e) { this.badFile(e); } },
+  badFile(e) { modal(t('bad.title'), h('p', null, e.message)); },
   async openText(text, name) {
-    if (/\.txt$/i.test(name)) { const { doc } = textToDoc(text, name.replace(/\.txt$/i, '')); if (!doc.nodes.length) throw new Error('글에서 단계를 찾지 못했습니다. 한 줄에 한 단계씩 적어 주세요.'); return this.adopt(doc); }
-    const { doc, run, files } = readFile(text, name), old = this.find(doc.id), plain = (d) => JSON.stringify({ ...toPlain(d), edited: '' });
+    if (/\.txt$/i.test(name)) { const { doc } = textToDoc(text, name.replace(/\.txt$/i, '')); if (!doc.nodes.length) throw new Error(t('bad.text')); return this.adopt(doc); }
+    const { doc, subs, run, files } = readFile(text, name), all = [doc, ...subs.values()];
+    // 붙은 파일부터 넣는다. 같은 번호에 다른 파일이 이미 있으면 새 번호를 준다
+    const moved = new Map(); for (const [id, blob] of files) { try { moved.set(id, await putFile(blob, id)); } catch { throw new Error(t('bad.room')); } }
+    for (const n of all.flatMap((d) => d.nodes)) for (const b of n.blocks) if (b.type === 'file') b.file = moved.get(b.file) || (await getFile(b.file) ? uid('gone') : b.file);
     // 이미 있는 흐름을 덮어쓰지 않는다. 같은 내용이면 있던 것을 열고, 다르면 따로 하나 더 만든다.
-    let same = false; if (old && plain(old) === plain(doc)) { same = true; for (const id of files.keys()) if (!(await getFile(id))) same = false; }
-    if (!same) {
-      const moved = new Map(); for (const [id, blob] of files) { try { moved.set(id, await putFile(blob)); } catch { throw new Error('붙은 파일을 저장할 공간이 모자랍니다.'); } }
-      for (const n of doc.nodes) for (const b of n.blocks) if (b.type === 'file') b.file = moved.get(b.file) || uid('gone');
-      if (old) { doc.id = uid('d'); doc.title = doc.title.slice(0, 70) + ' (받은 것)'; } if (!this.store(doc)) return;
-    }
-    if (run) { const runs = same ? loadRuns(doc) : []; if (!runs.some((r) => JSON.stringify(r.done) === JSON.stringify(run.done) && r.name === run.name)) { try { saveRuns(doc, [run, ...runs]); } catch { this.full(); } } }
-    this.read(doc.id); toast(same ? '이미 갖고 있는 흐름입니다.' : `"${doc.title}"을(를) 내 흐름에 넣었습니다.`);
+    const ids = new Map(), fresh = []; let same = false;
+    for (const d of all) { const old = await this.get(d.id); if (old && plain(old) === plain(d)) { if (d === doc) same = true; continue; } if (old) { const id = uid('d'); ids.set(d.id, id); d.id = id; if (d === doc) d.title = d.title.slice(0, 70) + ' ' + t('received'); } fresh.push(d); }
+    for (const d of fresh) for (const n of d.nodes) for (const b of n.blocks) if (b.type === 'flow' && ids.has(b.flow)) b.flow = ids.get(b.flow);
+    for (const d of fresh.reverse()) if (!(await this.store(d))) return;
+    if (run) { if (run.subs) for (const [a, b] of ids) if (run.subs[a]) { run.subs[b] = run.subs[a]; delete run.subs[a]; } const runs = same ? await store.loadRuns(doc) : []; if (!runs.some((r) => JSON.stringify(r.done) === JSON.stringify(run.done) && r.name === run.name)) await store.changeRun(doc.id, run).catch(() => this.full()); }
+    await this.read(doc.id); toast(same ? t('open.same') : t('open.done', { n: doc.title }));
   },
 
-  exportBox(doc) {
-    const runs = loadRuns(doc).filter((r) => Object.keys(r.done).length || r.name || Object.keys(r.answers).length), warns = review(doc);
-    const withRun = h('input', { type: 'checkbox', id: 'with-run', onchange: () => { pick.hidden = !withRun.checked || runs.length < 2; } }), pick = h('select', { id: 'which-run', hidden: true, 'aria-label': '누구의 기록' }, runs.map((r, i) => h('option', { value: String(i) }, r.name || `기록 ${i + 1}`)));
+  async exportBox(doc) {
+    const subs = await this.subsOf(doc), every = await store.loadRuns(doc, subs), runs = every.filter((r) => Object.keys(r.done).length || r.name || Object.keys(r.answers).length), warns = review(doc, { has: (id) => subs.has(id) || !flowsOf(doc).includes(id) }), look = resolve(doc);
+    const withRun = h('input', { type: 'checkbox', id: 'with-run', onchange: () => { pick.hidden = !withRun.checked || runs.length < 2; } }), pick = h('select', { id: 'which-run', hidden: true, 'aria-label': t('out.whose') }, runs.map((r, i) => h('option', { value: String(i) }, r.name || t('run.noname', { n: i + 1 }))));
     const out = async (kind) => {
       try {
         const run = withRun.checked ? runs[+pick.value || 0] : null; let ok;
-        if (kind === 'print') { dlg.close(); return printRun(doc, loadRuns(doc)[0]); }
-        if (kind === 'png') ok = await saveFile(fileName(doc.title, '.png'), await toPng(doc));
-        else { const files = await packFiles(doc), html = kind === 'html', text = html ? toHtml(JSON.parse(document.getElementById('viewer-template').textContent), document.getElementById('fonts').textContent, doc, run, files) : JSON.stringify(toPlain(doc, run, files), null, 1); ok = await saveFile(fileName(doc.title, html ? '.html' : '.hnflow'), text, html ? 'text/html' : 'application/json'); }
-        if (ok) { dlg.close(); toast('내보냈습니다.'); }
+        if (kind === 'print') { dlg.close(); return printRun(look, every[0]); }
+        if (kind === 'png') ok = await saveFile(fileName(look.title, '.png'), await toPng(look));
+        else { const files = await packFiles([doc, ...subs.values()]), html = kind === 'html', text = html ? toHtml(JSON.parse(document.getElementById('viewer-template').textContent), document.getElementById('fonts').textContent, doc, run, files, { subs, title: look.title }) : JSON.stringify(toPlain(doc, run, files, { subs }), null, 1); ok = await saveFile(fileName(look.title, html ? '.html' : '.hnflow'), text, html ? 'text/html' : 'application/json'); }
+        if (ok) { dlg.close(); toast(t('out.done')); }
       } catch (e) { toast(saveError(e)); }
     };
-    const way = (k, ic, t, d) => h('button', { type: 'button', 'data-out': k, onclick: () => out(k) }, icon(ic, 24), h('span', null, h('b', null, t), h('small', null, d)));
-    const dlg = modal('내보내기', [warns.length > 0 && h('div.warn', null, h('b', null, '이대로 보내도 열리지만, 먼저 볼 것이 있습니다'), h('ul', null, warns.slice(0, 4).map((w) => h('li', null, w.msg)))),
-      h('div.outs', null, way('html', 'page', '받는 사람용 파일', '두 번 누르면 바로 열립니다. 칸을 눌러 보고 체크할 수 있고, 고칠 수는 없습니다.'), way('file', 'pen', '고칠 수 있는 파일', '다른 컴퓨터의 이 프로그램에서 열어 이어서 고칩니다. 백업으로도 씁니다.'), way('png', 'image', '그림 한 장', '발표 자료나 문서에 붙일 흐름도 그림입니다.'), way('print', 'tasks', '종이로 뽑기', '단계와 할 일을 표로 뽑습니다.')),
-      runs.length > 0 && h('label.ck', null, withRun, h('span', null, '이름과 체크 기록도 넣기', h('small', null, '끄면 할 일만 들어가고, 누가 언제 끝냈는지는 빠집니다.'))), pick]);
+    const way = (k, ic) => h('button', { type: 'button', 'data-out': k, onclick: () => out(k) }, icon(ic, 24), h('span', null, h('b', null, t('out.' + k)), h('small', null, t(`out.${k}.tip`))));
+    const dlg = modal(t('out'), [warns.length > 0 && h('div.warn', null, h('b', null, t('out.warn')), h('ul', null, warns.slice(0, 4).map((w) => h('li', null, w.msg)))),
+      h('div.outs', null, way('html', 'page'), way('file', 'pen'), way('png', 'image'), way('print', 'print')),
+      subs.size > 0 && h('p.dim', null, t('out.subs', { n: subs.size })), usesNew(doc) && h('p.dim', null, t('out.new')),
+      runs.length > 0 && h('label.ck', null, withRun, h('span', null, t('out.run'), h('small', null, t('out.run.tip')))), pick]);
   },
-  route() { const m = /^#(read|edit)-([a-z0-9_-]{1,40})$/i.exec(location.hash); if (m && m[1] === 'read') this.read(m[2]); else if (m && loadDoc(m[2])) this.edit(m[2]); else this.home(); },
+  async route() { const m = /^#(read|edit)-([a-z0-9_-]{1,40})$/i.exec(location.hash); if (m && (m[1] === 'read' || !store.hasDoc(m[2]))) return this.read(m[2]); if (m) return this.edit(m[2]); return this.home(); },
+  // 어디서도 쓰지 않는 붙은 파일을 치운다. 하나라도 읽지 못하는 흐름이 있으면 하지 않는다
+  async tidyFiles() { if (!(await store.allReadable())) return; const keep = new Set((await store.loadAll()).flatMap(fileIds)); for (const o of await store.allOlds()) try { for (const id of fileIds(JSON.parse(o.json))) keep.add(id); } catch { return; } await sweep(keep); },
 };
 
 addEventListener('hashchange', () => { if (app.skip) { app.skip = false; return; } app.route(); });
 const flush = () => app.view?.flush?.();
-addEventListener('pagehide', flush); document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
+// 창이 닫힐 때는 저장소에 다 적지 못할 수 있어, 바로 적히는 곳에 마지막 모습을 남긴다
+const leave = () => { flush(); const s = app.saver; if (s?.busy && !s.stop) store.keepHot(s.doc, s.rev); };
+addEventListener('pagehide', leave); document.addEventListener('visibilitychange', () => { if (document.hidden) leave(); });
 // 창을 닫으러 갈 때도 방금 친 글자까지 저장되게 한다
 addEventListener('blur', flush); document.documentElement.addEventListener('mouseleave', flush);
+document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k' && !document.querySelector('dialog[open],.present')) { e.preventDefault(); app.find(); } });
 // 끌어다 놓은 파일: 고치는 중에 칸 위에 놓으면 붙이고, 흐름 파일이면 연다. 주소를 놓아도 창이 넘어가지 않게 막는다
-addEventListener('dragover', (e) => { if (e.dataTransfer?.types.some((t) => t === 'Files' || t === 'text/uri-list')) e.preventDefault(); });
+addEventListener('dragover', (e) => { if (e.dataTransfer?.types.some((x) => x === 'Files' || x === 'text/uri-list')) e.preventDefault(); });
 addEventListener('drop', (e) => {
   const files = [...(e.dataTransfer?.files || [])]; if (!files.length) { if (e.dataTransfer?.types.includes('text/uri-list')) e.preventDefault(); return; } e.preventDefault();
-  const v = app.view, flow = /^(html?|hnflow|json)$/.test(extOf(files[0].name)); if (v instanceof Editor) { for (const el of v.board.els.values()) el.classList.remove('aim'); const id = v.board.overNode(e.clientX, e.clientY) || (v.side.contains(e.target) && v.ids().length === 1 ? v.ids()[0] : null); if (!flow && id) return v.attach(files, id); if (!flow && mimeOf(files[0].name) && extOf(files[0].name) !== 'txt') return toast('파일은 칸 위에 놓아 주세요. 그 칸에 붙습니다.'); }
+  const v = app.view, flow = /^(html?|hnflow|json)$/.test(extOf(files[0].name)); if (v instanceof Editor) { for (const el of v.board.els.values()) el.classList.remove('aim'); const id = v.board.overNode(e.clientX, e.clientY) || (v.side.contains(e.target) && v.ids().length === 1 ? v.ids()[0] : null); if (!flow && id) return v.attach(files, id); if (!flow && mimeOf(files[0].name) && extOf(files[0].name) !== 'txt') return toast(t('drop.node')); }
   app.openFile(files[0]);
 });
 // Windows 프로그램에서는 흐름 안의 주소를 기본 브라우저로 넘긴다
 document.addEventListener('click', (e) => { const a = self.hnOpenLink && e.target.closest?.('a[href^="http"]'); if (a) { e.preventDefault(); self.hnOpenLink(a.href); } });
-onOtherWindow((id) => { const v = app.view; if (v instanceof Editor && v.doc.id === id && !v.dirty) { app.edit(id); toast('다른 창에서 고친 내용을 불러왔습니다.'); } });
-app.route(); if (allReadable()) sweep(new Set(listDocs().flatMap(fileIds))).catch(() => {});
+store.onOtherWindow(async (what, id) => {
+  const v = app.view; if (what === 'doc') { if (v instanceof Editor && v.doc.id === id && !v.dirty && !app.saver?.busy && !document.querySelector('dialog[open]') && store.hasDoc(id)) { const at = v.ids()[0] || null; await app.edit(id, at); toast(t('other.loaded')); } else if (v instanceof Home) v.reload(); }
+  else if (what === 'runs' && v instanceof Reader && v.top.id === id) v.sync(await store.loadRuns(v.top, v.subs));
+});
+
 // Windows 프로그램이 두 번 눌러 연 파일을 건네준다
 const given = self.hnOpened || JSON.parse(document.getElementById('opened')?.textContent || 'null');
 const whole = async (g) => { if (!(g.parts >= 0)) return g.text; const out = []; for (let i = 0; i < g.parts; i++) out.push(await self.hnPart(i)); return out.join(''); };
-if (given) whole(given).then((t) => app.openText(t, given.name)).catch((e) => modal('파일을 열 수 없습니다', h('p', null, e.message)));
+(async () => {
+  const got = await store.openStore(); await app.route(); if (got.saved) toast(t('hot.saved', { n: got.saved }));
+  if (given) await whole(given).then((x) => app.openText(x, given.name)).catch((e) => app.badFile(e));
+  app.tidyFiles().catch(() => {});
+})();

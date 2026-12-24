@@ -1,24 +1,145 @@
-// 이 컴퓨터에 저장하기. 이름이 바뀌어도 자료를 잃지 않게 열쇠 이름에는 제품 이름을 넣지 않는다.
-import { normalize, normalizeRun } from './model.js';
-const P = 'hnflow.';
-let ls = null; const mem = new Map();
-try { const k = P + 'probe'; localStorage.setItem(k, '1'); localStorage.removeItem(k); ls = localStorage; } catch { /* 저장할 수 없는 곳: 창을 닫을 때까지만 기억한다 */ }
-export const lasting = () => !!ls;
-const get = (k) => (ls ? ls.getItem(P + k) : mem.get(k) ?? null);
-const del = (k) => (ls ? ls.removeItem(P + k) : mem.delete(k));
-function set(k, v) { const s = JSON.stringify(v); if (ls) ls.setItem(P + k, s); else mem.set(k, s); }
-const read = (k) => { try { return JSON.parse(get(k)); } catch { return null; } };
+// 이 컴퓨터에 저장하기. 흐름, 진행 기록, 판 기록, 자동 백업을 IndexedDB 에 둔다.
+// 이름이 바뀌어도 자료를 잃지 않게 저장소 이름에는 제품 이름을 넣지 않는다.
+// 0.2.0 은 흐름을 localStorage 에 두었다. 켤 때 한 번 옮기고, 제대로 옮겨졌는지 읽어 본 뒤에만 옛것을 지운다.
+import { normalize, normalizeRun, flowsOf, uid } from './model.js';
+import { resolve } from './vars.js';
 
-// 읽지 못하는 문서(더 새 버전 등)가 하나라도 있으면 붙은 파일을 치우지 않는다
-export function allReadable() { if (!ls) return false; for (let i = 0; i < ls.length; i++) { const k = ls.key(i); if (k && k.startsWith(P + 'doc.') && !loadDoc(k.slice(P.length + 4))) return false; } return true; }
-export function listDocs() {
-  const ids = new Set(Array.isArray(read('order')) ? read('order') : []);
-  if (ls) for (let i = 0; i < ls.length; i++) { const k = ls.key(i); if (k && k.startsWith(P + 'doc.')) ids.add(k.slice(P.length + 4)); }
-  return [...ids].map(loadDoc).filter(Boolean).sort((a, b) => (b.edited || '').localeCompare(a.edited || ''));
+const P = 'hnflow.', DB = 'hnflow-docs', STORES = ['docs', 'heads', 'runs', 'olds', 'safes'];
+let ls = null; try { const k = P + 'probe'; localStorage.setItem(k, '1'); localStorage.removeItem(k); ls = localStorage; } catch { /* 저장할 수 없는 곳 */ }
+let db = null, kind = 'memory', broken = false;
+const mem = Object.fromEntries(STORES.map((s) => [s, new Map()])); let memNo = 0;
+export const lasting = () => kind === 'disk';
+export const isBroken = () => broken;
+
+// ── 저장소 여닫기 ──
+const wrap = (r) => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+function openDb() {
+  return new Promise((ok, no) => {
+    let r; try { r = indexedDB.open(DB, 1); } catch (e) { return no(e); }
+    r.onupgradeneeded = () => { const d = r.result; for (const s of ['docs', 'heads', 'runs']) d.createObjectStore(s, { keyPath: 'id' }); d.createObjectStore('olds', { keyPath: 'no', autoIncrement: true }).createIndex('doc', 'doc'); d.createObjectStore('safes', { keyPath: 'no', autoIncrement: true }); };
+    r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); r.onblocked = () => no(new Error('blocked'));
+  });
 }
-export function loadDoc(id) { const raw = read('doc.' + id); if (!raw) return null; try { return normalize(raw); } catch { return null; } }
-export function saveDoc(doc) { set('doc.' + doc.id, doc); const o = read('order'); const order = Array.isArray(o) ? o : []; if (!order.includes(doc.id)) set('order', [...order, doc.id]); }
-export function deleteDoc(id) { del('doc.' + id); del('runs.' + id); set('order', (read('order') || []).filter((x) => x !== id)); }
-export function loadRuns(doc) { const r = read('runs.' + doc.id); return Array.isArray(r) ? r.map((x) => normalizeRun(x, doc)) : []; }
-export function saveRuns(doc, runs) { set('runs.' + doc.id, runs); }
-export function onOtherWindow(fn) { addEventListener('storage', (e) => { if (e.key && e.key.startsWith(P + 'doc.')) fn(e.key.slice(P.length + 4)); }); }
+// 여러 칸을 한 번에 적는다. 도중에 꺼지면 하나도 적히지 않는다.
+function tx(stores, mode, fn) {
+  if (!db) return Promise.resolve(fn(memTx));
+  return new Promise((ok, no) => {
+    let out, t; try { t = db.transaction(stores, mode, mode === 'readwrite' ? { durability: 'strict' } : undefined); } catch (e) { return no(e); }
+    t.oncomplete = () => ok(out); t.onabort = () => no(t.error || new Error('aborted')); t.onerror = () => {};
+    const get = (s) => { const o = t.objectStore(s); return { get: (k) => wrap(o.get(k)), all: () => wrap(o.getAll()), keys: () => wrap(o.getAllKeys()), put: (v) => wrap(o.put(v)), del: (k) => wrap(o.delete(k)), of: (id) => wrap(o.index('doc').getAll(id)), clear: () => wrap(o.clear()) }; };
+    Promise.resolve(fn(get)).then((v) => { out = v; }, (e) => { try { t.abort(); } catch { /* 이미 끝남 */ } no(e); });
+  });
+}
+const memTx = (s) => { const m = mem[s], key = s === 'olds' || s === 'safes' ? 'no' : 'id'; return { get: async (k) => structuredClone(m.get(k)), all: async () => [...m.values()].map((v) => structuredClone(v)), keys: async () => [...m.keys()], put: async (v) => { if (v[key] === undefined) v[key] = ++memNo; m.set(v[key], structuredClone(v)); return v[key]; }, del: async (k) => { m.delete(k); }, of: async (id) => [...m.values()].filter((v) => v.doc === id).map((v) => structuredClone(v)), clear: async () => m.clear() }; };
+
+// 글이 조금이라도 바뀌면 달라지는 짧은 값. 깨진 기록을 알아보는 데만 쓴다.
+export function sumOf(s) { let a = 0xdeadbeef, b = 0x41c6ce57; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); } a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909); b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909); return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36); }
+const headOf = (doc, rev) => { const d = resolve(doc); return { id: doc.id, title: d.title, summary: d.summary, folder: doc.folder, edited: doc.edited, steps: d.nodes.filter((n) => n.kind === 'step').length, ways: d.nodes.filter((n) => n.kind === 'branch').length, words: d.nodes.map((n) => n.title).join('\n').slice(0, 20000), flows: flowsOf(doc), rev }; };
+const recOf = (doc, rev) => { const json = JSON.stringify(doc); return { id: doc.id, rev, json, sum: sumOf(json), edited: doc.edited }; };
+function docOf(rec) { if (typeof rec.json !== 'string' || sumOf(rec.json) !== rec.sum) throw new Error('damaged'); return normalize(JSON.parse(rec.json)); }
+
+// ── 켤 때 ──
+let heads = new Map();
+const readLs = (k) => { try { return JSON.parse(ls.getItem(P + k)); } catch { return null; } };
+const lsKeys = (start) => { const out = []; if (ls) for (let i = 0; i < ls.length; i++) { const k = ls.key(i); if (k?.startsWith(P + start)) out.push(k.slice(P.length)); } return out; };
+export async function openStore() {
+  try { db = await openDb(); kind = 'disk'; db.onversionchange = () => db.close(); } catch { db = null; kind = 'memory'; broken = !!self.indexedDB && !!ls; }
+  const got = { moved: 0, kept: [] };
+  if (ls) { try { await fromOld(got); } catch { got.kept.push('?'); } await replay(got); }
+  heads = new Map((await tx(['heads'], 'readonly', (s) => s('heads').all())).map((h) => [h.id, h]));
+  // 흐름은 있는데 목록에서 빠진 것이 있으면 다시 넣는다
+  const ids = await tx(['docs'], 'readonly', (s) => s('docs').keys());
+  for (const id of ids) if (!heads.has(id)) { const r = await loadDoc(id); const h = r.doc ? headOf(r.doc, r.rev) : { id, title: '', summary: '', folder: '', edited: '', steps: 0, ways: 0, words: '', flows: [], rev: r.rev, bad: true }; heads.set(id, h); await tx(['heads'], 'readwrite', (s) => s('heads').put(h)).catch(() => {}); }
+  for (const id of [...heads.keys()]) if (!ids.includes(id)) heads.delete(id);
+  if (kind === 'disk') try { if (self.hnSaveFile || self.chrome) await navigator.storage?.persist?.(); } catch { /* 부탁일 뿐이다 */ }
+  return got;
+}
+// 0.2.0 의 자료 옮기기
+async function fromOld(got) {
+  for (const key of lsKeys('doc.')) {
+    const id = key.slice(4), text = ls.getItem(P + key); let doc; try { doc = normalize(JSON.parse(text)); } catch { got.kept.push(id); continue; } // 읽지 못하는 것은 건드리지 않는다
+    if (kind !== 'disk') { mem.docs.set(id, recOf(doc, 1)); mem.heads.set(id, headOf(doc, 1)); const r = readLs('runs.' + id); if (Array.isArray(r)) mem.runs.set(id, { id, runs: r }); continue; }
+    const runs = readLs('runs.' + id);
+    await tx(['docs', 'heads', 'runs'], 'readwrite', async (s) => {
+      const old = await s('docs').get(id); if (!old || (old.edited || '') < doc.edited) { const rev = (old?.rev || 0) + 1; await s('docs').put(recOf(doc, rev)); await s('heads').put(headOf(doc, rev)); }
+      if (Array.isArray(runs)) { const have = (await s('runs').get(id))?.runs || []; await s('runs').put({ id, runs: [...have, ...runs.filter((r) => !have.some((h) => h.id === r.id))] }); }
+    });
+    const back = await loadDoc(id); if (!back.doc) throw new Error('move'); ls.removeItem(P + key); ls.removeItem(P + 'runs.' + id); got.moved++;
+  }
+  // 예제에 남긴 진행 기록
+  if (kind === 'disk') for (const key of lsKeys('runs.ex-')) { const id = key.slice(5), runs = readLs(key); await tx(['runs'], 'readwrite', async (s) => { const have = (await s('runs').get(id))?.runs || []; if (Array.isArray(runs)) await s('runs').put({ id, runs: [...have, ...runs.filter((r) => !have.some((h) => h.id === r.id))] }); }); ls.removeItem(P + key); }
+}
+// 창이 갑자기 닫혔을 때 적어 둔 마지막 모습을 되살린다
+async function replay(got) {
+  for (const key of lsKeys('hot.')) {
+    const h = readLs(key); ls.removeItem(P + key); if (!h) continue; let doc; try { doc = normalize(h.doc); } catch { continue; }
+    const now = await loadDoc(doc.id); if (now.doc && now.doc.edited >= doc.edited) continue;
+    if (now.missing && h.rev) continue; // 다른 창에서 지운 흐름
+    if (now.doc && now.rev !== h.rev) { doc.id = uid('d'); doc.title = (doc.title.slice(0, 66) + ' (' + new Date(doc.edited).toLocaleTimeString() + ')'); }
+    const r = await saveDoc(doc, now.doc && now.rev === h.rev ? now.rev : 0).catch(() => null); if (r?.ok) got.saved = doc.title;
+  }
+}
+export function keepHot(doc, rev) { try { ls?.setItem(P + 'hot.' + doc.id, JSON.stringify({ rev, doc })); } catch { /* 자리가 없으면 그만둔다 */ } }
+export function dropHot(id) { try { ls?.removeItem(P + 'hot.' + id); } catch { /* 없음 */ } }
+
+// ── 흐름 ──
+export const listHeads = () => [...heads.values()].sort((a, b) => (b.edited || '').localeCompare(a.edited || ''));
+export const hasDoc = (id) => heads.has(id);
+export const folderNames = () => [...new Set([...heads.values()].map((h) => h.folder).filter(Boolean))];
+// 돌려주는 것: { doc, rev } 또는 { missing } 또는 { bad, rev, json }
+export async function loadDoc(id) {
+  const rec = await tx(['docs'], 'readonly', (s) => s('docs').get(id)); if (!rec) return { missing: true };
+  try { return { doc: docOf(rec), rev: rec.rev }; } catch { return { bad: true, rev: rec.rev, json: rec.json }; }
+}
+export async function loadAll() { const out = []; for (const rec of await tx(['docs'], 'readonly', (s) => s('docs').all())) try { out.push(docOf(rec)); } catch { /* 깨진 것은 뺀다 */ } return out; }
+export async function allReadable() { if (kind !== 'disk' || lsKeys('doc.').length) return false; for (const rec of await tx(['docs'], 'readonly', (s) => s('docs').all())) try { docOf(rec); } catch { return false; } return true; }
+// rev 는 내가 읽었을 때의 번호. 그 사이 다른 창이 적었으면 덮어쓰지 않고 { clash } 를 돌려준다. force 면 덮어쓴다.
+export async function saveDoc(doc, rev = 0, { force = false } = {}) {
+  const run = () => tx(['docs', 'heads'], 'readwrite', async (s) => {
+    const now = await s('docs').get(doc.id); if (!force && (now?.rev || 0) !== rev) return { clash: true, rev: now?.rev || 0, gone: !now };
+    const next = (now?.rev || 0) + 1, head = headOf(doc, next); await s('docs').put(recOf(doc, next)); await s('heads').put(head); return { ok: true, rev: next, head };
+  });
+  let r; try { r = await run(); } catch (e) { if (e?.name !== 'QuotaExceededError' || !(await makeRoom())) throw e; r = await run(); } // 자리가 없으면 오래된 자동 기록부터 비우고 한 번 더
+  if (r.ok) { heads.set(doc.id, r.head); tell('doc', doc.id); } return r;
+}
+export async function deleteDoc(id) { await tx(['docs', 'heads', 'runs', 'olds'], 'readwrite', async (s) => { await s('docs').del(id); await s('heads').del(id); await s('runs').del(id); for (const o of await s('olds').of(id)) await s('olds').del(o.no); }); heads.delete(id); dropHot(id); tell('doc', id); }
+async function makeRoom() {
+  const list = (await tx(['olds'], 'readonly', (s) => s('olds').all())).filter((o) => o.why === 'auto').sort((a, b) => a.at.localeCompare(b.at)), safes = await tx(['safes'], 'readonly', (s) => s('safes').keys());
+  const olds = list.slice(0, Math.ceil(list.length / 2)), spare = safes.slice(0, Math.max(0, safes.length - 1)); if (!olds.length && !spare.length) return false;
+  await tx(['olds', 'safes'], 'readwrite', async (s) => { for (const o of olds) await s('olds').del(o.no); for (const k of spare) await s('safes').del(k); }); return true;
+}
+
+// ── 진행 기록 ──
+export async function loadRuns(doc, subs = null) { const r = await tx(['runs'], 'readonly', (s) => s('runs').get(doc.id)); return Array.isArray(r?.runs) ? r.runs.map((x) => normalizeRun(x, doc, subs)).sort((a, b) => (b.edited || '').localeCompare(a.edited || '')) : []; }
+export const rawRuns = () => tx(['runs'], 'readonly', (s) => s('runs').all());
+// 저장된 기록을 꺼내 그 자리에서 고친다. 두 창에서 서로 다른 할 일을 체크해도 둘 다 남는다.
+export async function changeRun(docId, run, fn = null) {
+  await tx(['runs'], 'readwrite', async (s) => {
+    const rec = (await s('runs').get(docId)) || { id: docId, runs: [] }, at = rec.runs.findIndex((r) => r.id === run.id); let r = at < 0 ? structuredClone(run) : rec.runs[at];
+    if (at >= 0) { for (const k of ['done', 'seen', 'picks', 'answers']) r[k] ||= {}; if (fn) fn(r); else r = structuredClone(run); } r.edited = new Date().toISOString(); if (at < 0) rec.runs.push(r); else rec.runs[at] = r; await s('runs').put(rec);
+  }); tell('runs', docId);
+}
+export async function dropRun(docId, runId) { await tx(['runs'], 'readwrite', async (s) => { const rec = await s('runs').get(docId); if (rec) { rec.runs = rec.runs.filter((r) => r.id !== runId); await s('runs').put(rec); } }); tell('runs', docId); }
+
+// ── 판 기록 ── why: auto 저절로, named 이름 붙임, sent 내보냄, back 되돌리기 직전, clash 다른 창과 겹침
+const KEEP = { auto: 30, named: 100, sent: 50, back: 20, clash: 20 };
+export async function addOld(doc, why, name = '') {
+  const json = JSON.stringify(doc), sum = sumOf(json);
+  return tx(['olds'], 'readwrite', async (s) => {
+    const mine = (await s('olds').of(doc.id)).sort((a, b) => b.no - a.no); if ((why === 'auto' || why === 'back' || why === 'clash') && mine[0]?.sum === sum) return null;
+    const no = await s('olds').put({ doc: doc.id, at: new Date().toISOString(), why, name, json, sum }); for (const o of mine.filter((o) => o.why === why).slice(KEEP[why] - 1)) await s('olds').del(o.no); return no;
+  });
+}
+export async function listOlds(id) { return (await tx(['olds'], 'readonly', (s) => s('olds').of(id))).sort((a, b) => b.no - a.no).map(({ json, sum, ...o }) => { let doc = null; try { if (sumOf(json) === sum) doc = normalize(JSON.parse(json)); } catch { /* 깨진 판 */ } return { ...o, doc }; }); }
+export const dropOld = (no) => tx(['olds'], 'readwrite', (s) => s('olds').del(no));
+export const allOlds = () => tx(['olds'], 'readonly', (s) => s('olds').all());
+
+// ── 자동 백업 ──
+export const listSafes = () => tx(['safes'], 'readonly', (s) => s('safes').all());
+export async function addSafe(rec, keep = 7) { await tx(['safes'], 'readwrite', async (s) => { await s('safes').put(rec); const k = (await s('safes').keys()).sort((a, b) => a - b); for (const x of k.slice(0, Math.max(0, k.length - keep))) await s('safes').del(x); }); }
+export async function startOver() { try { db?.close(); } catch { /* 닫혀 있음 */ } await wrap(indexedDB.deleteDatabase(DB)); broken = false; return openStore(); }
+
+// ── 다른 창에 알리기 ──
+const me = uid('w');
+function tell(what, id) { try { ls?.setItem(P + 'ping', JSON.stringify([me, what, id, Date.now(), Math.random()])); } catch { /* 자리가 없음 */ } }
+export function onOtherWindow(fn) { addEventListener('storage', async (e) => { if (e.key !== P + 'ping' || !e.newValue) return; let m; try { m = JSON.parse(e.newValue); } catch { return; } if (!Array.isArray(m) || m[0] === me) return; if (m[1] === 'doc') { const h = await tx(['heads'], 'readonly', (s) => s('heads').get(m[2])).catch(() => null); if (h) heads.set(h.id, h); else heads.delete(m[2]); } fn(m[1], m[2]); }); }

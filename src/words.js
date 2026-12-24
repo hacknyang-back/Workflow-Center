@@ -1,0 +1,49 @@
+// 화면의 문구: 보는 화면과 만드는 화면이 함께 쓰는 것. [한국어, 영어]
+// {n} 같은 자리는 두 말에 똑같이 있어야 한다(시험이 확인한다).
+export const WORDS = {
+  // 칸과 내용의 이름
+  'kind.step': ['단계', 'Step'], 'kind.branch': ['갈림길', 'Decision'], 'kind.start': ['시작', 'Start'], 'kind.end': ['끝', 'End'], 'kind.note': ['메모', 'Note'], 'kind.area': ['구역', 'Area'],
+  'color.teal': ['청록', 'Teal'], 'color.blue': ['파랑', 'Blue'], 'color.violet': ['보라', 'Violet'], 'color.orange': ['주황', 'Orange'], 'color.red': ['빨강', 'Red'], 'color.gray': ['회색', 'Gray'],
+  'block.text': ['지시사항', 'Instructions'], 'block.tasks': ['할 일', 'Tasks'], 'block.link': ['링크·유튜브', 'Link or video'], 'block.page': ['문서', 'Document'], 'block.file': ['파일', 'File'], 'block.quiz': ['확인 문제', 'Quiz'], 'block.flow': ['하위 흐름도', 'Sub-flow'],
+  'foot.video': ['영상', 'Video'], 'foot.image': ['그림', 'Image'], 'foot.link': ['링크', 'Link'],
+  'way.yes': ['예', 'Yes'], 'way.no': ['아니요', 'No'], 'node.untitled': ['제목 없음', 'Untitled'], 'node.ask': ['무엇을 따질까요?', 'What is being decided?'],
+  'doc.untitled': ['이름 없는 흐름', 'Untitled flow'], 'doc.new': ['새 흐름', 'New flow'], 'brand.label': ['업무 흐름도', 'Workflows'],
+  // 날짜
+  'date.short': ['{m}월 {d}일({w})', '{w}, {mon} {d}'], 'date.week': ['일 월 화 수 목 금 토', 'Sun Mon Tue Wed Thu Fri Sat'], 'date.mon': ['1 2 3 4 5 6 7 8 9 10 11 12', 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'],
+  // 읽지 못하는 파일
+  'bad.format': ['업무 흐름 파일이 아닙니다.', 'This is not a workflow file.'], 'bad.newer': ['더 새로운 버전에서 만든 파일입니다. 프로그램을 새 버전으로 바꾼 뒤 열어 주세요.', 'This file was made with a newer version. Update the program, then open it again.'], 'bad.older': ['첫 시험판에서 만든 파일이라 열 수 없습니다.', 'This file was made with an early trial version and cannot be opened.'],
+  'bad.page': ['이 웹페이지에는 업무 흐름이 들어 있지 않습니다.', 'There is no workflow in this web page.'], 'bad.this': ['이 파일', 'this file'], 'bad.broken': ['{n}의 내용을 읽을 수 없습니다. 파일이 깨졌거나 업무 흐름 파일이 아닙니다.', 'Cannot read {n}. The file is damaged or is not a workflow file.'],
+  'viewer.bad': ['이 파일을 열 수 없습니다. {e} 보낸 사람에게 다시 받아 주세요.', 'This file cannot be opened. {e} Please ask the sender for a new copy.'],
+  // 살펴보기
+  'rev.empty': ['아직 칸이 없습니다. 왼쪽에서 단계를 눌러 놓아 주세요.', 'There are no boxes yet. Press Step on the left to place one.'], 'rev.notitle': ['제목이 없는 칸이 있습니다.', 'A box has no title.'], 'rev.alone': ['{n}: 이어진 선이 없습니다.', '{n}: not connected to anything.'], 'rev.unreached': ['{n}: 처음에서 갈 수 있는 길이 없습니다.', '{n}: cannot be reached from the start.'], 'rev.starts': ['시작이 두 곳 이상입니다.', 'There is more than one start.'],
+  'rev.ways': ['{n}: 갈래가 두 개 이상이어야 합니다.', '{n}: needs at least two branches.'], 'rev.wayname': ['{n}: 이름 없는 갈래가 있습니다.', '{n}: a branch has no name.'], 'rev.link': ['{n}: 링크에 주소가 없습니다.', '{n}: a link has no address.'], 'rev.quiz': ['{n}: 확인 문제에 빈칸이 있습니다.', '{n}: a quiz has an empty field.'], 'rev.flow': ['{n}: 이어 둔 하위 흐름도가 없습니다.', '{n}: the linked sub-flow is missing.'], 'rev.var': ['변수 "{v}"의 값이 비어 있습니다.', 'The variable "{v}" has no value.'],
+  // 단추
+  'close': ['닫기', 'Close'], 'cancel': ['그만두기', 'Cancel'], 'prev': ['이전', 'Back'], 'next': ['다음', 'Next'], 'more': ['더 보기', 'More'], 'all': ['모두', 'All'], 'undo': ['되돌리기', 'Undo'],
+  'copy.done': ['주소를 복사했습니다.', 'Address copied.'], 'copy.fail': ['복사하지 못했습니다. 주소를 직접 골라 복사해 주세요.', 'Could not copy. Please select the address and copy it yourself.'], 'copy.address': ['주소 복사', 'Copy address'],
+  // 판
+  'board.name': ['흐름도', 'Workflow'], 'board.has': ['내용이 들어 있습니다', 'Has content'], 'board.port': ['누르면 다음 칸, 끌면 선 잇기', 'Press to add the next box, drag to connect'], 'board.grip': ['끌어서 크기 바꾸기', 'Drag to resize'], 'mini.tip': ['누르면 그 자리로 갑니다', 'Press to go there'],
+  'zoom.in': ['크게', 'Zoom in'], 'zoom.out': ['작게', 'Zoom out'], 'zoom.fit': ['한눈에 보기', 'See everything'],
+  'fold.close': ['{n} 접기', 'Collapse {n}'], 'fold.label': ['접어 둔 구역 {n}, 칸 {c}개. 누르면 펼칩니다', 'Collapsed area {n}, {c} boxes. Press to expand'], 'fold.count': ['칸 {n}개, 눌러서 펼치기', '{n} boxes, press to expand'], 'fold.openall': ['구역 모두 펼치기', 'Expand all areas'], 'fold.closeall': ['구역 모두 접기', 'Collapse all areas'],
+  // 칸 안의 내용
+  'page.empty': ['아직 쓴 내용이 없습니다.', 'Nothing has been written yet.'], 'page.open': ['눌러서 읽기, {n}자', 'Press to read, {n} characters'], 'link.none': ['아직 주소를 넣지 않았습니다.', 'No address yet.'], 'link.open': ['{h} 열기', 'Open {h}'], 'video.see': ['영상 보기', 'Watch video'], 'video.youtube': ['유튜브', 'YouTube'], 'video.where': ['{h}에서 열립니다. 인터넷이 필요합니다.', 'Opens on {h}. Needs internet access.'],
+  'quiz.q': ['확인 문제', 'Quiz'], 'quiz.right': ['맞았습니다.', 'Correct.'], 'quiz.wrong': ['다시 생각해 보세요.', 'Think again.'], 'due.late': ['지남', 'overdue'], 'due.today': ['오늘', 'today'],
+  'flow.missing': ['이어 둔 하위 흐름도가 없습니다.', 'The linked sub-flow is missing.'], 'flow.open': ['눌러서 하위 흐름도 열기', 'Press to open the sub-flow'], 'flow.open.progress': ['눌러서 하위 흐름도 열기. 할 일 {b}개 가운데 {a}개 끝남', 'Press to open the sub-flow. {a} of {b} tasks done'], 'flow.back': ['{n}(으)로 돌아가기', 'Back to {n}'],
+  'file.opening': ['여는 중입니다.', 'Opening.'], 'file.missing': ['이 컴퓨터에 파일이 없습니다. 보낸 사람에게 다시 받아 주세요.', 'The file is not on this computer. Please ask the sender for it.'], 'file.get': ['{k} 파일, {s}. 눌러서 내려받기', '{k} file, {s}. Press to download'], 'file.zoom': ['{n} 크게 보기', 'Enlarge {n}'], 'file.down': ['내려받기', 'Download'], 'file.noname': ['업무 흐름', 'Workflow'],
+  'save.declined': ['저장하지 않았습니다.', 'Not saved.'], 'save.preview': ['이 미리 보기에서는 파일로 저장할 수 없습니다.', 'This preview cannot save files.'], 'save.ext': ['이 미리 보기에서는 이 종류의 파일을 저장할 수 없습니다.', 'This preview cannot save this kind of file.'], 'save.fail': ['파일을 저장하지 못했습니다. 다시 눌러 주세요.', 'The file was not saved. Please try again.'],
+  // 보고 따라가기
+  'toc': ['차례', 'Contents'], 'pane': ['고른 칸의 내용', 'Selected box'], 'crumbs': ['지금 보는 흐름도', 'Current flow'], 'follow': ['처음부터 따라가기', 'Follow from the start'], 'read.begin': ['처음부터 따라가기', 'Follow from the start'], 'read.tip': ['흐름도의 칸을 누르면 그 단계의 지시사항과 자료가 여기에 열립니다.', 'Press a box to open its instructions and materials here.'],
+  'count.steps': ['{n}단계', '{n} steps'], 'count.ways': ['갈림길 {n}곳', '{n} decisions'], 'count.docs': ['문서와 파일 {n}개', '{n} documents and files'], 'count.videos': ['영상 {n}개', '{n} videos'],
+  'pane.branch': ['아래에서 해당하는 쪽을 고르면 그 길로 이어집니다.', 'Choose the one that applies below to continue that way.'], 'pane.start': ['여기서 시작합니다.', 'It starts here.'], 'pane.end': ['여기까지입니다.', 'This is the end.'], 'pane.none': ['이 칸에는 따로 넣은 내용이 없습니다.', 'This box has no extra content.'],
+  'play.go': ['쭉 보기', 'Play'], 'play.stop': ['멈추기', 'Stop'], 'ways.pick': ['갈 곳 고르기', 'Choose where to go'], 'ways.which': ['어느 쪽인가요?', 'Which one?'], 'ways.more': ['이어서 할 곳', 'Where next'], 'ways.n': ['길 {n}', 'Way {n}'], 'fin': ['끝까지 봤습니다.', 'You have reached the end.'], 'fin.left': ['끝까지 봤습니다. 할 일 {n}개가 남았습니다.', 'You have reached the end. {n} tasks are left.'],
+  'run.name': ['이름', 'Name'], 'run.start': ['시작일', 'Start date'], 'run.whose': ['누구의 진행', 'Whose progress'], 'run.since': ['{d} 시작', 'Started {d}'], 'run.noname': ['이름 없는 진행 {n}', 'Unnamed progress {n}'], 'run.add': ['다른 사람 진행 추가', 'Add another person'], 'run.drop': ['이 진행 지우기', 'Delete this progress'], 'run.reset': ['처음부터 다시', 'Start over'], 'run.send': ['진행 보내기', 'Send progress'],
+  'meter.tasks': ['할 일 {a}개 가운데 {b}개 끝남', '{b} of {a} tasks done'], 'meter.steps': ['{a}단계 가운데 {b}단계 봄', '{b} of {a} steps seen'], 'meter.late': ['{n}개 늦음', '{n} overdue'], 'meter.today': ['오늘 {n}개', '{n} today'],
+  'reset.title': ['기록을 지울까요?', 'Delete this record?'], 'reset.text': ['체크한 할 일과 고른 갈래, 이름과 시작일이 지워집니다. 흐름은 그대로 남습니다.', 'Checked tasks, chosen branches, the name and the start date are deleted. The flow stays.'], 'reset.yes': ['지우기', 'Delete'],
+  'stuck.tag': ['막힘', 'Stuck'], 'stuck.ask': ['여기서 막혔어요', 'I am stuck here'], 'stuck.title': ['막힌 까닭', 'Why it is stuck'], 'stuck.why': ['막힌 까닭', 'Why it is stuck'], 'stuck.ph': ['예: 계정을 아직 받지 못했습니다', 'e.g. I have not received my account yet'], 'stuck.put': ['적어 두기', 'Note it'], 'stuck.save': ['고쳐 두기', 'Update'], 'stuck.clear': ['풀렸어요', 'Solved'], 'stuck.at': ['{d}에 적음', 'Noted {d}'],
+  'since.title': ['지난번과 달라진 것', 'Changed since last time'], 'since.from': ['{d}에 받은 것과 견주었습니다.', 'Compared with the copy sent on {d}.'], 'since.new': ['새로 생긴 칸입니다.', 'This box is new.'], 'since.changed': ['지난번과 달라졌습니다.', 'This box has changed.'], 'diff.new': ['새로 생김', 'New'], 'diff.changed': ['바뀜', 'Changed'], 'diff.gone': ['없어짐', 'Removed'],
+  // 발표
+  'show.name': ['발표', 'Present'], 'show.start': ['발표하기', 'Present'], 'show.begin': ['시작하기', 'Begin'], 'show.tip': ['화살표 → ← 로 넘기고, 갈림길에서는 숫자로 고릅니다. Home은 전체 그림, F는 화면 가득, Esc는 끝내기입니다. 진행 기록은 남지 않습니다.', 'Use → and ← to move, and number keys at a decision. Home shows the whole picture, F fills the screen, Esc ends. No progress is recorded.'], 'show.all': ['전체', 'Overview'], 'show.whole': ['전체 그림', 'Whole picture'], 'show.here': ['지금 자리로', 'Back to here'], 'show.big': ['글자 크기', 'Text size'], 'show.full': ['화면 가득', 'Full screen'], 'show.close': ['끝내기', 'End'], 'show.end': ['마지막입니다.', 'This is the end.'],
+  // 찾기
+  'find': ['모든 흐름에서 찾기', 'Search all flows'], 'find.ph': ['낱말로 찾기', 'Search by word'], 'find.results': ['찾은 것', 'Results'], 'find.tip': ['흐름 이름, 칸 제목, 지시사항, 할 일, 문서 속까지 찾습니다.', 'Searches flow names, titles, instructions, tasks and documents.'], 'find.loading': ['읽는 중입니다.', 'Loading.'], 'find.count': ['{n}곳에서 찾았습니다.', 'Found in {n} places.'], 'find.none': ['찾는 낱말이 없습니다.', 'Nothing found.'],
+  // 보기 설정
+  'look.title': ['보기 설정', 'Display'], 'look.theme': ['밝기', 'Theme'], 'look.auto': ['컴퓨터 설정대로', 'Same as computer'], 'look.light': ['밝게', 'Light'], 'look.dark': ['어둡게', 'Dark'], 'look.size': ['글자 크기', 'Text size'], 'look.size.s': ['보통', 'Normal'], 'look.size.m': ['크게', 'Large'], 'look.size.l': ['더 크게', 'Larger'], 'look.size.x': ['아주 크게', 'Largest'], 'look.note': ['이 컴퓨터에서만 바뀝니다. 흐름의 내용은 그대로입니다.', 'Changes only this computer. The flows stay the same.'],
+};
