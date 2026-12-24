@@ -1,0 +1,36 @@
+// 빠르기와 메모리를 잰다. 두 판을 견주려면 두 번 돌린다(재는 동안 다른 일을 하지 않는다).
+//   node tests/e2e/measure.mjs <guide.html> [big|many|day|soak 분]...
+import { createRequire } from 'node:module'; import { pathToFileURL } from 'node:url'; import { writeFileSync, mkdtempSync } from 'node:fs'; import { join } from 'node:path'; import { tmpdir } from 'node:os';
+const pw = createRequire(import.meta.url)('playwright'), [file, ...what] = process.argv.slice(2), APP = pathToFileURL(file).href, tmp = mkdtempSync(join(tmpdir(), 'wfc-m-')), all = !what.length, want = (k) => all || what.includes(k);
+const browser = await pw.chromium.launch(), out = (k, v) => console.log(k.padEnd(34), v), mid = (l) => [...l].sort((a, b) => a - b)[l.length >> 1];
+async function open() { const c = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' }), p = await c.newPage(); p.setDefaultTimeout(120000); p.on('pageerror', (e) => console.log('!!', e.message)); p.on('dialog', (d) => d.accept()); await p.goto(APP); await seen(p, '#app > *'); p.cdp = await c.newCDPSession(p); await p.cdp.send('Performance.enable'); return p; }
+const heap = async (p) => { for (let i = 0; i < 3; i++) await p.cdp.send('HeapProfiler.collectGarbage'); await p.waitForTimeout(150); const m = Object.fromEntries((await p.cdp.send('Performance.getMetrics')).metrics.map((x) => [x.name, x.value])); return { mb: +(m.JSHeapUsedSize / 1048576).toFixed(1), nodes: m.Nodes, listeners: m.JSEventListeners, cpu: m.TaskDuration }; };
+const seen = (p, q) => p.locator(q).first().waitFor(); // waitForSelector 는 지나간 화면을 붙잡아 메모리가 새는 것처럼 보이게 한다
+const frame = (p) => p.evaluate(() => new Promise((ok) => requestAnimationFrame(() => setTimeout(ok, 0))));
+// 가로 25칸씩, 다섯에 하나는 갈림길
+const flow = (n, id = 'd-big') => ({ format: 'hacknyang-flow', v: n > 200 ? 3 : 2, id, title: `칸 ${n}개`, edited: '2026-12-01T00:00:00.000Z', nodes: Array.from({ length: n }, (_, i) => ({ id: 'n' + i, kind: i % 5 === 3 ? 'branch' : 'step', title: '단계 ' + i, x: 200 + (i % 25) * 320, y: 100 + Math.floor(i / 25) * 200, blocks: [{ id: 'b' + i, type: 'text', text: '설명 '.repeat(20) }, { id: 'k' + i, type: 'tasks', tasks: [{ id: 't' + i, text: '할 일', who: '담당', due: i % 9 }] }] })), edges: Array.from({ length: n - 1 }, (_, i) => ({ id: 'e' + i, from: 'n' + i, to: 'n' + (i + 1), label: i % 5 === 3 ? '예' : '' })).concat(Array.from({ length: n / 5 - 6 }, (_, i) => ({ id: 'x' + i, from: 'n' + (i * 5 + 3), to: 'n' + Math.min(n - 1, i * 5 + 27), label: '아니요' }))) });
+async function load(p, doc) { const f = join(tmp, doc.id + '.hnflow'); writeFileSync(f, JSON.stringify(doc)); const [c] = await Promise.all([p.waitForEvent('filechooser'), p.click('text=파일 열기')]); const t = Date.now(); await c.setFiles(f); await seen(p, '.reader .nd'); await frame(p); return Date.now() - t; }
+if (want('big')) for (const n of [200, 1000]) {
+  const p = await open(); p.setDefaultTimeout(15000); let t0; try { t0 = await load(p, flow(n)); } catch { out(`칸 ${n}`, '열지 못한다: ' + await p.evaluate(() => document.querySelector('dialog p')?.textContent)); continue; } const got = await p.evaluate(() => document.querySelectorAll('.nd').length); if (got !== n) { out(`칸 ${n}: 그려진 칸`, got); if (got < n) continue; }
+  out(`칸 ${n}: 파일 열기`, t0 + 'ms'); let t = Date.now(); await p.click('.seg button:has-text("고치기")'); await seen(p, '.editor .nd'); await frame(p); out(`칸 ${n}: 고치는 화면`, Date.now() - t + 'ms');
+  const box = await p.evaluate(() => { for (const e of document.querySelectorAll('.nd')) { const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2; if (x > 300 && x < 900 && y > 200 && y < 700 && document.elementFromPoint(x, y)?.closest('.nd') === e) return [x, y]; } });
+  await p.mouse.move(...box); await p.mouse.down(); const l = []; for (let i = 1; i <= 40; i++) { const a = Date.now(); await p.mouse.move(box[0] + i * 3, box[1] + i * 2); await frame(p); l.push(Date.now() - a); } t = Date.now(); await p.mouse.up(); await frame(p); out(`칸 ${n}: 끌기 한 번(가운데 값)`, mid(l) + 'ms'); out(`칸 ${n}: 놓기`, Date.now() - t + 'ms');
+  await seen(p, '#n-title'); await p.focus('#n-title'); const ty = []; for (let i = 0; i < 20; i++) { const a = Date.now(); await p.keyboard.type('a'); await frame(p); ty.push(Date.now() - a); } out(`칸 ${n}: 글자 하나(가운데 값)`, mid(ty) + 'ms');
+  await p.keyboard.press('Escape'); const w = await p.evaluate(async () => { const el = document.querySelector('.board') || document.querySelector('.world').parentElement, r = el.getBoundingClientRect(), l = []; for (let i = 0; i < 30; i++) { const a = performance.now(); el.dispatchEvent(new WheelEvent('wheel', { deltaY: i % 2 ? 60 : -60, ctrlKey: true, clientX: r.x + 400, clientY: r.y + 300, bubbles: true, cancelable: true })); await new Promise((ok) => requestAnimationFrame(() => setTimeout(ok, 0))); l.push(performance.now() - a); } return l; }); out(`칸 ${n}: 확대 한 번(가운데 값)`, Math.round(mid(w)) + 'ms');
+  out(`칸 ${n}: 메모리`, (await heap(p)).mb + 'MB'); await p.context().close();
+}
+if (want('many')) {
+  const p = await open(), docs = Array.from({ length: 500 }, (_, i) => ({ ...flow(30, 'd' + i), title: '흐름 ' + i }));
+  // 0.2.0 은 localStorage, 새 판은 켤 때 옮긴다. 넣는 방법을 같게 하려고 옛 자리에 적는다
+  const put = await p.evaluate((l) => { let n = 0; for (const d of l) try { localStorage.setItem('hnflow.doc.' + d.id, JSON.stringify(d)); n++; } catch { break; } return n; }, docs); out('흐름 500: 옛 자리에 들어간 수', put);
+  let t = Date.now(); await p.reload(); await seen(p, '.home'); await frame(p); out('흐름 500: 처음 켜기', Date.now() - t + 'ms'); const l = []; for (let i = 0; i < 5; i++) { t = Date.now(); await p.reload(); await seen(p, '.shelf .flow'); await frame(p); l.push(Date.now() - t); } out('흐름 500: 다시 켜기(가운데 값)', mid(l) + 'ms');
+  const have = await p.evaluate(() => document.querySelectorAll('.search').length); if (have) { await p.focus('.search'); const ty = []; for (const c of '흐름 499') { const a = Date.now(); await p.keyboard.type(c); await frame(p); ty.push(Date.now() - a); } out('흐름 500: 찾기 글자 하나', mid(ty) + 'ms'); } out('흐름 500: 메모리(켠 직후)', (await heap(p)).mb + 'MB'); await p.waitForTimeout(20000); out('흐름 500: 메모리(20초 뒤)', (await heap(p)).mb + 'MB'); await p.context().close();
+}
+if (want('day')) { // 반나절 동안 할 일을 몰아서 한다: 열고, 고치고, 처음 화면으로 돌아오기를 300번
+  const p = await open(); await load(p, flow(60, 'd-day')); const at = async () => { const h = await heap(p); return `${h.mb}MB, 요소 ${h.nodes}, 듣는 곳 ${h.listeners}`; };
+  for (let i = 0; i < 300; i++) { await p.click('.seg button:has-text("고치기")'); await seen(p, '.editor .nd'); await p.locator('.nd[data-id=n1]').click(); await p.fill('#n-title', '고침 ' + i); await p.click('.logo'); await seen(p, '.home'); await p.click('[data-doc=d-day] .face'); await seen(p, '.reader .nd'); if (i === 9 || i === 99 || i === 299) out(`열고 고치기 ${i + 1}번 뒤`, await at()); } await p.context().close();
+}
+const soak = what.indexOf('soak'); if (soak >= 0) { // 켜 둔 채로 실제로 기다린다
+  const min = +what[soak + 1] || 60, p = await open(); await load(p, flow(60, 'd-soak')); let was = await heap(p); out('켜 두기 0분', JSON.stringify(was)); for (let i = 10; i <= min; i += 10) { await p.waitForTimeout(6e5); const h = await heap(p); out(`켜 두기 ${i}분`, `${h.mb}MB, 요소 ${h.nodes}, 듣는 곳 ${h.listeners}, 그동안 쓴 시간 ${((h.cpu - was.cpu)).toFixed(2)}초`); was = h; }
+}
+await browser.close();

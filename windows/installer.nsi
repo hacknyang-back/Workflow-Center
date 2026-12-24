@@ -31,6 +31,15 @@ Section
   Delete "$INSTDIR\HackNyang-WFC-Guide.exe"
   Delete "$SMPROGRAMS\HackNyang WFC 가이드.lnk"
   Delete "$DESKTOP\HackNyang WFC 가이드.lnk"
+  ; 켜져 있으면 바꿀 수 없다. 옛 프로그램이 남은 채 새 판으로 적히지 않게 멈춘다
+  again:
+  ClearErrors
+  Delete "$INSTDIR\${NAME}.exe"
+  IfErrors 0 ready
+  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "${TITLE}가 켜져 있습니다. 창을 닫고 다시 시도해 주세요." /SD IDCANCEL IDRETRY again
+  SetErrorLevel 2
+  Abort
+  ready:
   File "..\dist\${NAME}.exe"
   File /oname=THIRD-PARTY.txt "..\THIRD-PARTY.txt"
   WriteUninstaller "$INSTDIR\uninstall.exe"
@@ -41,6 +50,11 @@ Section
   WriteRegStr HKCU "Software\Classes\HackNyang.hnflow" "" "업무 흐름도"
   WriteRegStr HKCU "Software\Classes\HackNyang.hnflow\DefaultIcon" "" "$INSTDIR\${NAME}.exe,0"
   WriteRegStr HKCU "Software\Classes\HackNyang.hnflow\shell\open\command" "" '"$INSTDIR\${NAME}.exe" "%1"'
+  ; 받은 진행 파일(.hnrun)도 두 번 누르면 진행 관리에 들어간다
+  WriteRegStr HKCU "Software\Classes\.hnrun" "" "HackNyang.hnrun"
+  WriteRegStr HKCU "Software\Classes\HackNyang.hnrun" "" "업무 흐름 진행"
+  WriteRegStr HKCU "Software\Classes\HackNyang.hnrun\DefaultIcon" "" "$INSTDIR\${NAME}.exe,0"
+  WriteRegStr HKCU "Software\Classes\HackNyang.hnrun\shell\open\command" "" '"$INSTDIR\${NAME}.exe" "%1"'
   WriteRegStr HKCU "${KEY}" "DisplayName" "${TITLE}"
   WriteRegStr HKCU "${KEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${KEY}" "Publisher" "HackNyang"
@@ -63,5 +77,9 @@ Section "Uninstall"
   ReadRegStr $0 HKCU "Software\Classes\.hnflow" ""
   StrCmp $0 "HackNyang.hnflow" 0 +2
   DeleteRegKey HKCU "Software\Classes\.hnflow"
+  DeleteRegKey HKCU "Software\Classes\HackNyang.hnrun"
+  ReadRegStr $0 HKCU "Software\Classes\.hnrun" ""
+  StrCmp $0 "HackNyang.hnrun" 0 +2
+  DeleteRegKey HKCU "Software\Classes\.hnrun"
   DeleteRegKey HKCU "${KEY}"
 SectionEnd

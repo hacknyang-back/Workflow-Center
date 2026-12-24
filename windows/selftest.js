@@ -9,10 +9,21 @@
     try {
       if (self.hnOpened) {
         r.board = await until('연 파일이 화면에 뜨기', () => document.querySelectorAll('.nd').length);
-        r.stored = Object.keys(localStorage).filter((k) => k.startsWith('hnflow.doc.')).length;
-        r.blobs = await new Promise((ok) => { const q = indexedDB.open('hnflow', 1); q.onsuccess = () => { const g = q.result.transaction('files').objectStore('files').getAll(); g.onsuccess = () => { q.result.close(); ok(g.result.map((b) => b.size)); }; }; });
+        const all = (name, store) => new Promise((ok) => { const q = indexedDB.open(name); q.onsuccess = () => { const g = q.result.transaction(store).objectStore(store).getAll(); g.onsuccess = () => { q.result.close(); ok(g.result); }; }; });
+        r.stored = (await all('hnflow-docs', 'docs')).length;
+        r.blobs = (await all('hnflow', 'files')).map((b) => b.size);
+        // 바깥 폴더에 백업이 생기고, 나누어 읽어도 그대로인지
+        const press = async (what, q, name) => (await until(what, () => [...document.querySelectorAll(q)].find((b) => b.textContent.includes(name) && !b.disabled))).click();
+        $('.logo').click(); await press('백업 창', '.home-tools button', '백업'); await press('지금 백업', 'dialog button', '지금 백업'); await until('백업 알림', () => $('.toast')); const baks = await until('바깥 백업', async () => { const l = await hnBackups(); return l.length && l; });
+        r.backups = baks.map((b) => b.name); r.badName = await hnBackupPart('..\\log.txt', 0); r.noKey = [await _hnBackups('x'), await _hnBackupPart('', baks[0].name, 0)]; let text = ''; for (let i = 0; ; i++) { const p = await hnBackupPart(baks[0].name, i); if (!p) break; text += p; } const bak = JSON.parse(text); r.backup = [bak.format, bak.docs.length, Object.values(bak.files).map((x) => atob(x).length)];
+        $('dialog[open]').close(); $('.flow .face').click(); await until('다시 읽기', () => document.querySelectorAll('.nd').length);
         const out = async (kind) => { [...document.querySelectorAll('.bar button')].find((b) => b.textContent.includes('내보내기')).click(); (await until('내보내기 창 ' + kind, () => $(`[data-out=${kind}]`))).click(); await until(kind + ' 내보내기', () => !$('dialog[open]')); r[kind] = true; };
         await out('html'); await out('png'); await wait(3000);
+      } else if ((await hnBackups()).length) {
+        // 브라우저 저장소가 통째로 사라진 뒤에 켰다. 바깥 백업에서 되살린다
+        const press = async (what, q, name) => (await until(what, () => [...document.querySelectorAll(q)].find((b) => b.textContent.includes(name) && !b.disabled))).click();
+        await press('백업이 있다는 알림', '.home .warn button', '백업'); await press('백업 열기', '.baks button', '열어'); await press('되살리기', 'dialog .btn.main', '되살리기'); await until('되살린 흐름', () => $('.acts.mine'));
+        await wait(500); const all = (name, store) => new Promise((ok) => { const q = indexedDB.open(name); q.onsuccess = () => { const g = q.result.transaction(store).objectStore(store).getAll(); g.onsuccess = () => { q.result.close(); ok(g.result); }; }; }); r.stored = (await all('hnflow-docs', 'docs')).length; r.blobs = (await all('hnflow', 'files')).map((b) => b.size);
       } else {
         r.examples = await until('예제가 뜨기', () => document.querySelectorAll('.flow').length);
         await document.fonts.load('16px "HN Guide Text"', '가'); r.fonts = document.fonts.check('16px "HN Guide Text"', '가'); localStorage.setItem('selftest', '1'); r.store = localStorage.getItem('selftest') === '1'; localStorage.removeItem('selftest'); r.size = [innerWidth, innerHeight, devicePixelRatio];

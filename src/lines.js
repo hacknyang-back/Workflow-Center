@@ -30,12 +30,25 @@ function overlap([p, q], [s, t]) {
   const v = p[0] === q[0]; if (v !== (s[0] === t[0])) return 0; const k = v ? 1 : 0; if (Math.abs(p[1 - k] - s[1 - k]) > 10) return 0;
   return Math.max(0, Math.min(Math.max(p[k], q[k]), Math.max(s[k], t[k])) - Math.max(Math.min(p[k], q[k]), Math.min(s[k], t[k])));
 }
+// 칸을 바둑판에 나누어 담아 두고, 가까이 있는 것만 꺼낸다. 칸이 1,000개여도 선마다 모두 훑지 않는다.
+const CELL = 240;
+class Near {
+  constructor(items) { this.map = new Map(); this.turn = 0; for (const [id, r] of items) { const o = { id, r, seen: 0 }; for (let x = Math.floor((r.l - 40) / CELL); x <= (r.r + 40) / CELL; x++) for (let y = Math.floor((r.t - 40) / CELL); y <= (r.b + 40) / CELL; y++) { const k = x * 1e5 + y, l = this.map.get(k); if (l) l.push(o); else this.map.set(k, [o]); } } }
+  each(x0, y0, x1, y1, fn) { const turn = ++this.turn; for (let x = Math.floor(x0 / CELL); x <= x1 / CELL; x++) for (let y = Math.floor(y0 / CELL); y <= y1 / CELL; y++) for (const o of this.map.get(x * 1e5 + y) || []) if (o.seen !== turn) { o.seen = turn; if (fn(o.id, o.r) === false) return; } }
+}
+// 이미 그은 선을 가로와 세로로 나누고 10 칸 간격으로 담는다. 겹쳐 보일 만큼 가까운 것만 견준다.
+class Drawn {
+  constructor() { this.map = new Map(); }
+  key([p, q]) { const v = p[0] === q[0]; return [v ? 1 : 0, Math.floor((v ? p[0] : p[1]) / 10)]; }
+  add(e, list) { for (const sg of list) { const [v, k] = this.key(sg), at = k * 2 + v, l = this.map.get(at); if (l) l.push([e, sg]); else this.map.set(at, [[e, sg]]); } }
+  each(sg, fn) { const [v, k] = this.key(sg); for (let i = k - 1; i <= k + 1; i++) for (const [e, x] of this.map.get(i * 2 + v) || []) fn(e, x); }
+}
 // only 를 주면 그 선만 다시 긋고 나머지는 prev 를 그대로 쓴다(끌고 있을 때)
 export function routeAll(doc, sizes, { only = null, prev = null } = {}) {
   const rects = new Map(doc.nodes.map((n) => [n.id, rectOf(n, sizes.get(n.id))])), all = [...rects], out = new Map(), nOut = {}, nIn = {}, kind = new Map(doc.nodes.map((n) => [n.id, n.kind]));
   for (const e of doc.edges) { nOut[e.from] = (nOut[e.from] || 0) + 1; nIn[e.to] = (nIn[e.to] || 0) + 1; }
-  const used = [], dist = (e) => Math.abs(rects.get(e.from).x - rects.get(e.to).x) + Math.abs(rects.get(e.from).y - rects.get(e.to).y);
-  if (only) for (const e of doc.edges) if (!only.has(e.id) && prev.has(e.id)) { out.set(e.id, prev.get(e.id)); used.push([e, segs(prev.get(e.id))]); }
+  const used = new Drawn(), near = new Near(all), dist = (e) => Math.abs(rects.get(e.from).x - rects.get(e.to).x) + Math.abs(rects.get(e.from).y - rects.get(e.to).y);
+  if (only) for (const e of doc.edges) if (!only.has(e.id) && prev.has(e.id)) { out.set(e.id, prev.get(e.id)); used.add(e, segs(prev.get(e.id))); }
   for (const e of doc.edges.filter((x) => !out.has(x.id)).sort((x, y) => dist(x) - dist(y))) {
     const a = rects.get(e.from), b = rects.get(e.to), x0 = Math.min(a.l, b.l) - 60, x1 = Math.max(a.r, b.r) + 60, y0 = Math.min(a.t, b.t) - 60, y1 = Math.max(a.b, b.b) + 60;
     let box = all.map(([, r]) => r).filter((r) => r.r > x0 && r.l < x1 && r.b > y0 && r.t < y1);
@@ -44,12 +57,12 @@ export function routeAll(doc, sizes, { only = null, prev = null } = {}) {
     for (const [cost, pts] of candidates(a, b, box, nOut[e.from] > 1 || kind.get(e.from) === 'branch', nIn[e.to] > 1)) {
       const ss = segs(pts); let c = cost + (pts.length - 2) * 34; for (const [p, q] of ss) c += Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]);
       if (c >= low) continue;
-      for (const [id, r] of all) { const g = id === e.from || id === e.to ? -3 : NEAR; for (const [p, q] of ss) if (crosses(p, q, r, g)) c += 1500; if (c >= low) break; }
+      for (const [p, q] of ss) { near.each(Math.min(p[0], q[0]) - NEAR, Math.min(p[1], q[1]) - NEAR, Math.max(p[0], q[0]) + NEAR, Math.max(p[1], q[1]) + NEAR, (id, r) => { if (crosses(p, q, r, id === e.from || id === e.to ? -3 : NEAR)) c += 1500; return c < low; }); if (c >= low) break; }
       if (c >= low) continue;
-      for (const [u, us] of used) if (u.from !== e.from && u.to !== e.to) for (const s of ss) for (const t of us) { const o = overlap(s, t); if (o > 6) c += 60 + o * 3; }
+      for (const sg of ss) used.each(sg, (u, x) => { if (u.from !== e.from && u.to !== e.to) { const o = overlap(sg, x); if (o > 6) c += 60 + o * 3; } });
       if (c < low) { low = c; best = pts; }
     }
-    best = best || [[a.r, a.y], [b.l, b.y]]; out.set(e.id, best); used.push([e, segs(best)]);
+    best = best || [[a.r, a.y], [b.l, b.y]]; out.set(e.id, best); used.add(e, segs(best));
   }
   return out;
 }
@@ -63,15 +76,15 @@ export const lengthOf = (pts) => segs(pts).reduce((n, [p, q]) => n + Math.hypot(
 export function along(pts, d) { for (const [p, q] of segs(pts)) { const l = Math.hypot(q[0] - p[0], q[1] - p[1]); if (d <= l) return [p[0] + ((q[0] - p[0]) * d) / (l || 1), p[1] + ((q[1] - p[1]) * d) / (l || 1)]; d -= l; } return pts[pts.length - 1]; }
 // 이름표 자리: 다른 갈래와 함께 쓰는 줄기, 다른 이름표, 칸을 피해 갈라진 곳 가까이에 둔다. widths: 선 id 에서 이름표 너비로
 export function labelSpots(doc, sizes, routes, widths) {
-  const out = new Map(), put = [], rects = doc.nodes.map((n) => rectOf(n, sizes.get(n.id)));
+  const out = new Map(), put = [], near = new Near(doc.nodes.map((n) => [n.id, rectOf(n, sizes.get(n.id))])), from = new Map(), into = new Map(); for (const e of doc.edges) for (const [m, k] of [[from, e.from], [into, e.to]]) if (m.has(k)) m.get(k).push(e); else m.set(k, [e]);
   for (const e of doc.edges) {
-    const w = widths.get(e.id); if (!w) continue; const pts = routes.get(e.id), kin = doc.edges.filter((x) => x !== e && (x.from === e.from || x.to === e.to)).flatMap((x) => segs(routes.get(x.id))), total = lengthOf(pts); let best = null, low = Infinity, at = 0;
+    const w = widths.get(e.id); if (!w) continue; const pts = routes.get(e.id), kin = [...new Set([...from.get(e.from), ...into.get(e.to)])].filter((x) => x !== e).flatMap((x) => segs(routes.get(x.id))), total = lengthOf(pts); let best = null, low = Infinity, at = 0;
     for (const [p, q] of segs(pts)) {
       const l = Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]), flat = p[1] === q[1], half = flat ? w / 2 : 13, k = l ? [(q[0] - p[0]) / l, (q[1] - p[1]) / l] : [0, 0];
       for (const d of [half + 14, half + 30, l / 2, l - half - 30, l - half - 16]) {
         if (d < 0 || d > l) continue; const x = p[0] + k[0] * d, y = p[1] + k[1] * d; let c = (at + d) * 0.03 + (flat ? 0 : 6) + (l < half * 2 + 8 ? 12 : 0) + (Math.abs(d - l / 2) < 1 ? 0 : 1);
         for (const [s, t] of kin) if (Math.min(s[0], t[0]) - w / 2 < x && Math.max(s[0], t[0]) + w / 2 > x && Math.min(s[1], t[1]) - 13 < y && Math.max(s[1], t[1]) + 13 > y) { c += 30; break; }
-        for (const [a, b, v] of put) if (Math.abs(a - x) < (v + w) / 2 + 4 && Math.abs(b - y) < 28) c += 200; for (const r of rects) if (x + w / 2 > r.l && x - w / 2 < r.r && y + 12 > r.t && y - 12 < r.b) c += 80;
+        for (const [a, b, v] of put) if (Math.abs(a - x) < (v + w) / 2 + 4 && Math.abs(b - y) < 28) c += 200; near.each(x - w / 2, y - 12, x + w / 2, y + 12, (_, r) => { if (x + w / 2 > r.l && x - w / 2 < r.r && y + 12 > r.t && y - 12 < r.b) c += 80; });
         if (c < low) { low = c; best = [x, y]; }
       } at += l;
     }

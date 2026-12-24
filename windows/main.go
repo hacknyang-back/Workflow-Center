@@ -51,10 +51,10 @@ func readOpened(args []string) (*opened, error) {
 		return nil, fmt.Errorf("파일을 열 수 없습니다.\n%s", args[0])
 	}
 	defer f.Close()
-	const max = 40 << 20 // 붙은 파일 20MB 를 글로 바꾸면 27MB 쯤 된다
+	const max = 60e6 // 화면에서 열고 내보내는 한도(app.js 의 OPEN)와 같다
 	b, err := io.ReadAll(io.LimitReader(f, max+1))
 	if err != nil || len(b) > max {
-		return nil, fmt.Errorf("파일을 읽을 수 없습니다. 40MB까지 열 수 있습니다.\n%s", args[0])
+		return nil, fmt.Errorf("파일을 읽을 수 없습니다. 60MB까지 열 수 있습니다.\n%s", args[0])
 	}
 	return &opened{filepath.Base(args[0]), strings.TrimPrefix(string(b), "\ufeff")}, nil
 }
@@ -78,7 +78,7 @@ type openFileName struct {
 	reserved2, flagsEx        uint32
 }
 
-// 저장할 곳은 늘 사람이 고른다. 화면이 혼자 파일을 쓸 수는 없다.
+// 흐름과 표처럼 글로 된 파일은 저장할 곳을 늘 사람이 고른다(그림과 첨부는 WebView2 가 내려받기 폴더에 둔다).
 func askSave(hwnd uintptr, name string) string {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -86,8 +86,7 @@ func askSave(hwnd uintptr, name string) string {
 		defer ole32.NewProc("CoUninitialize").Call()
 	}
 	ext := filepath.Ext(name)
-	label := map[string]string{".html": "웹페이지", ".hnflow": "업무 흐름"}[ext]
-	filter, _ := windows.UTF16FromString(label + " (*" + ext + ")")
+	filter, _ := windows.UTF16FromString(kinds[ext] + " (*" + ext + ")")
 	pat, _ := windows.UTF16FromString("*" + ext)
 	filter = append(append(filter, pat...), 0)
 	buf := make([]uint16, 32768)
@@ -124,6 +123,11 @@ func windowSize() (uint, uint) {
 }
 
 func main() {
+	// 문서가 든 폴더나 프로그램 옆에 누가 넣어 둔 DLL 을 싣지 않는다. go-webview2 는 WebView2Loader.dll 을 이름만으로 찾고,
+	// 없으면 안에 든 것을 쓴다. 다른 무엇보다 먼저 찾는 곳을 System32 하나로 줄인다.
+	if err := windows.SetDefaultDllDirectories(windows.LOAD_LIBRARY_SEARCH_SYSTEM32); err != nil {
+		os.Exit(1)
+	}
 	runtime.LockOSThread()
 	args, report, pick := os.Args[1:], "", askSave
 	if len(args) >= 2 && args[0] == "--selftest" { // 진짜 Windows 에서 화면이 뜨고 열리고 저장되는지 스스로 확인한다
@@ -174,7 +178,11 @@ func main() {
 	}
 	hwnd := uintptr(w.Window())
 	// 저장 창은 따로 띄운다. 화면이 보낸 신호를 처리하는 도중에 창을 열면 WebView2 가 멈출 수 있다.
-	must(w.Bind("_hnSave", func(id int, name, text string) {
+	key := newKey()
+	must(w.Bind("_hnSave", func(k string, id int, name, text string) {
+		if !sameKey(k, key) {
+			return
+		}
 		go func() {
 			res := map[string]string{}
 			if clean, ok := safeName(name); !ok {
@@ -189,15 +197,57 @@ func main() {
 			w.Dispatch(func() { w.Eval(fmt.Sprintf("self._hnDone(%d,%s)", id, b)) })
 		}()
 	}))
-	must(w.Bind("hnOpenLink", openLink))
+	must(w.Bind("_hnOpenLink", func(k, raw string) {
+		if sameKey(k, key) {
+			openLink(raw)
+		}
+	}))
 	parts := split(op, 1<<19)
-	must(w.Bind("hnPart", func(i int) string {
-		if i < 0 || i >= len(parts) {
+	must(w.Bind("_hnPart", func(k string, i int) string {
+		if !sameKey(k, key) || i < 0 || i >= len(parts) {
 			return ""
 		}
 		return parts[i]
 	}))
-	w.Init(`(()=>{const wait={};let n=0;self._hnDone=(id,r)=>{const p=wait[id];delete wait[id];if(p)r.error?p[1](new Error(r.error)):p[0](r.path||'')};self.hnSaveFile=(name,text)=>new Promise((a,b)=>{wait[++n]=[a,b];_hnSave(n,name,text)})})();self.hnOpened=` + openedInParts(op, len(parts)) + `;`)
+	// 자동 백업은 사람에게 묻지 않고 적으므로, 자리와 이름을 화면이 정하지 못하게 한다
+	backups := filepath.Join(dir, "backup")
+	var reading *opened
+	var pieces []string
+	must(w.Bind("_hnBackup", func(k, text string) string {
+		if !sameKey(k, key) {
+			return "허락되지 않은 부름입니다."
+		}
+		if err := writeBackup(backups, text, time.Now()); err != nil {
+			log.Print("백업: ", err)
+			return err.Error()
+		}
+		return ""
+	}))
+	must(w.Bind("_hnBackups", func(k string) []backupInfo {
+		if !sameKey(k, key) {
+			return nil
+		}
+		return listBackups(backups)
+	}))
+	must(w.Bind("_hnBackupPart", func(k, name string, i int) string {
+		if !sameKey(k, key) {
+			return ""
+		}
+		if i == 0 || reading == nil || reading.Name != name {
+			reading, pieces = nil, nil
+			o, err := readBackup(backups, name)
+			if err != nil {
+				return ""
+			}
+			reading, pieces = o, split(o, backupPart)
+		}
+		if i < 0 || i >= len(pieces) {
+			reading, pieces = nil, nil
+			return ""
+		}
+		return pieces[i]
+	}))
+	w.Init(bridgeWith(bridge, key, fileURL(index), openedInParts(op, len(parts))))
 	if report != "" {
 		must(w.Bind("_hnLog", func(s string) { log.Print(s) }))
 		must(w.Bind("_hnReport", func(s string) {
