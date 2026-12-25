@@ -98,4 +98,9 @@ node tools/build-windows.mjs     # Windows exe 와 설치 파일 (Go, makensis �
 - 두 창에서 같은 흐름을 고치면 조용히 덮어쓰지 않고 묻습니다.
 - 모르는 사람이 보낸 .html은 열지 마세요. .html 안에는 코드가 들어갈 수 있고, 누군가 우리 파일처럼 꾸민 것까지 이 프로그램이 막을 수는 없습니다. 브라우저에 따라서는 내 컴퓨터에서 연 .html끼리 저장한 것을 함께 볼 수 있습니다. 그래서 **중요한 흐름은 Windows 프로그램으로 다루기를 권합니다.** 저장하는 곳이 브라우저와 따로입니다.
 
-무엇이 바뀌었는지는 [CHANGELOG.md](CHANGELOG.md)에, 왜 그렇게 만들었고 무엇이 잘못됐었는지는 [docs/HISTORY.md](docs/HISTORY.md)에, 끝난 것과 다음 할 것은 [docs/ROADMAP.md](docs/ROADMAP.md)에 있습니다. 확인한 것과 아직 확인하지 않은 것은 [docs/VERIFICATION.md](docs/VERIFICATION.md)에, 들어 있는 다른 사람의 것은 [THIRD-PARTY.txt](THIRD-PARTY.txt)에 있습니다. 이 저장소 자체의 라이선스는 아직 정하지 않았습니다.
+무엇이 바뀌었는지는 [CHANGELOG.md](CHANGELOG.md)에, 왜 그렇게 만들었고 무엇이 잘못됐었는지는 [docs/HISTORY.md](docs/HISTORY.md)에, 끝난 것과 다음 할 것은 [docs/ROADMAP.md](docs/ROADMAP.md)에 있습니다. 확인한 것과 아직 확인하지 않은 것은 [docs/VERIFICATION.md](docs/VERIFICATION.md)에, 들어 있는 다른 사람의 것은 [THIRD-PARTY.txt](THIRD-PARTY.txt)에 있습니다.
+
+## 라이선스
+[Apache License 2.0](LICENSE)입니다. 누구나 무료로 쓰고, 고치고, 나눠 줄 수 있습니다. 나눠 줄 때는 `LICENSE`와 [NOTICE](NOTICE)를 함께 넣고, 고친 파일에는 고쳤다고 적어 주세요. 들어 있는 글꼴과 부품은 자기 라이선스를 그대로 따르며, 그 글은 [THIRD-PARTY.txt](THIRD-PARTY.txt)에 있습니다.
+
+Copyright 2026 HackNyang
