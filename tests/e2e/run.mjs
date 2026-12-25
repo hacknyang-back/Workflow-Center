@@ -347,6 +347,7 @@ const scenes = {
 const only = (process.env.BROWSER || 'chromium') !== 'chromium' ? '가벼움' : ''; if (only) console.log(`건너뜀: ${only} (재는 도구가 Chromium 에만 있다)`);
 const want = process.argv.slice(2), run = Object.entries(scenes).filter(([n]) => n !== only && (!want.length || want.some((x) => n.includes(x))));
 const one = async ([n, f]) => { try { await f(); return [n]; } catch (e) { return [n, e]; } };
+const warm = await browser.newPage(); await warm.goto(APP, { timeout: 60000 }); await warm.close(); // 브라우저가 처음 켜질 때의 느림을 첫 장면이 떠안지 않게 한다
 const t0 = Date.now(), todo = run.filter(([n]) => n !== '가벼움'), res = Array(todo.length); let next = 0;
 await Promise.all(Array.from({ length: +process.env.AT_ONCE || todo.length }, async () => { for (let i; (i = next++) < todo.length;) res[i] = await one(todo[i]); })); for (const r of run.filter(([n]) => n === '가벼움')) res.push(await one(r)); // 재는 장면은 혼자 돌린다
 await browser.close(); let bad = 0;

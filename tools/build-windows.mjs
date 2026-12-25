@@ -21,8 +21,9 @@ const part = 'github.com/jchv/go-webview2', from = JSON.parse(execFileSync('go',
 rmSync(to, { recursive: true, force: true });
 for (const f of readdirSync(from, { recursive: true, withFileTypes: true })) if (f.isFile()) { const p = join(f.parentPath, f.name), q = to + p.slice(from.length); mkdirSync(dirname(q), { recursive: true }); writeFileSync(q, readFileSync(p)); }
 writeFileSync(to + '/pkg/edge/chromium.go', noEcho(readFileSync(to + '/pkg/edge/chromium.go', 'utf8')));
-writeFileSync(gen + 'go.mod', readFileSync(win + 'go.mod', 'utf8') + `\nreplace ${part} => ./gen/webview2\n`); copyFileSync(win + 'go.sum', gen + 'go.sum');
-const fixed = '-modfile=gen/go.mod';
+// 이름이 go.mod 이면 안 된다. go 는 go.mod 가 있는 폴더를 남의 것으로 보고 gen/guide.html 을 묶지 않는다
+writeFileSync(gen + 'wfc.mod', readFileSync(win + 'go.mod', 'utf8') + `\nreplace ${part} => ./gen/webview2\n`); copyFileSync(win + 'go.sum', gen + 'wfc.sum');
+const fixed = '-modfile=gen/wfc.mod';
 run('go', ['test', fixed, './...']);
 run('go', ['run', 'github.com/tc-hib/go-winres@v0.3.3', 'make', '--in', 'gen/winres.json', '--arch', 'amd64', '--out', 'rsrc']);
 run('go', ['vet', fixed, '-unsafeptr=false', '.'], { GOOS: 'windows', GOARCH: 'amd64' });

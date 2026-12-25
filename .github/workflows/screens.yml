@@ -15,8 +15,8 @@ jobs:
   e2e:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
-    strategy: { fail-fast: false, matrix: { include: [{ browser: chromium, os: ubuntu-latest }, { browser: firefox, os: windows-latest }, { browser: webkit, os: windows-latest }] } }
-    env: { BROWSER: '${{ matrix.browser }}', AT_ONCE: '3' }
+    strategy: { fail-fast: false, matrix: { include: [{ browser: chromium, os: ubuntu-latest, n: 3 }, { browser: firefox, os: windows-latest, n: 1 }, { browser: webkit, os: windows-latest, n: 3 }] } }
+    env: { BROWSER: '${{ matrix.browser }}', AT_ONCE: '${{ matrix.n }}' } # Firefox 는 여러 장면을 함께 돌리면 글쇠를 놓치는 장면이 있어 하나씩 돌린다
     steps:
       - &source
         name: 소스 받기
