@@ -7,7 +7,7 @@
 - 만들기, 시험, 파일마다 하는 일은 [README.md](README.md)에, 정한 것과 까닭은 `docs/ROADMAP.md`와 `docs/HISTORY.md`에, 확인한 것은 `docs/VERIFICATION.md`에 있다.
 - 시험은 `git gate test npm test`로 적는다. 화면이 바뀌었으면 `npm run e2e`도 돌린다.
 - `v`로 시작하는 태그를 올리면 GitHub가 설치 파일을 만들어 Release 초안에 붙인다. 손으로 Release를 따로 만들지 않고 그 초안에 글을 채워 낸다.
-- 버전은 `brand.json`과 `package.json` 두 곳에 있다.
+- 버전은 `brand.json`에서 정하고, `package.json`과 `package-lock.json`의 번호도 함께 맞춘다.
 
 ## 시작할 때
 
