@@ -17,7 +17,7 @@ jobs:
         env: { TOKEN: '${{ github.token }}' }
         run: |
           git init -q . && git remote add origin "https://github.com/$GITHUB_REPOSITORY"
-          git -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)" fetch -q --depth 1 origin "$GITHUB_REF"
+          git -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)" fetch -q --depth 1 origin "$GITHUB_SHA"
           git checkout -q FETCH_HEAD
       - name: NSIS 확인
         run: '[ -f "/c/Program Files (x86)/NSIS/makensis.exe" ] || choco install nsis --version 3.13.0 -y --no-progress'

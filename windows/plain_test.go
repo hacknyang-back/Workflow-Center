@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -101,6 +102,101 @@ func TestBackup(t *testing.T) {
 	for _, s := range []string{"", "MZ", `{"format":"x"}`} {
 		if writeBackup(dir, s, day) == nil {
 			t.Errorf("%q 를 적었다", s)
+		}
+	}
+}
+
+// 저장소가 사라진 뒤 새로 만든 흐름 하나짜리 백업이, 그날의 멀쩡한 백업을 덮으면 안 된다
+func TestBackupKeepsWhatIsGone(t *testing.T) {
+	dir, day := filepath.Join(t.TempDir(), "backup"), time.Date(2026, 12, 1, 9, 0, 0, 0, time.Local)
+	text := func(ids ...string) string { return `{"format":"hacknyang-backup","docs":[{"id":"` + strings.Join(ids, `"},{"id":"`) + `"}]}` }
+	put := func(d time.Time, ids ...string) {
+		if err := writeBackup(dir, text(ids...), d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(day, "a")
+	put(day, "a", "b") // 늘기만 했으면 하나로 둔다
+	if l := listBackups(dir); len(l) != 1 {
+		t.Error(l)
+	}
+	put(day, "c")
+	l := listBackups(dir)
+	if len(l) != 2 || l[0].Name != "backup-20261201.hnback" || l[1].Name != "backup-20261201-1.hnback" {
+		t.Fatal(l)
+	}
+	if o, err := readBackup(dir, l[1].Name); err != nil || o.Text != text("a", "b") {
+		t.Error("앞의 백업이 사라졌다", o, err)
+	}
+	for i := 0; i < 20; i++ { // 되풀이해도 끝없이 늘지 않고, 그날 처음 것은 남는다
+		put(day, string(rune('d'+i)))
+	}
+	if o, err := readBackup(dir, "backup-20261201-1.hnback"); len(listBackups(dir)) > 6 || err != nil || o.Text != text("a", "b") {
+		t.Error(listBackups(dir), err)
+	}
+	for i := 1; i <= 6; i++ { // 이레 치는 날로 센다
+		put(day.AddDate(0, 0, i), "z")
+	}
+	if o, err := readBackup(dir, "backup-20261201-1.hnback"); err != nil || o.Text != text("a", "b") {
+		t.Error("이레가 지나기 전에 치웠다", err)
+	}
+	put(day.AddDate(0, 0, 7), "z")
+	if l := listBackups(dir); len(l) != 7 || l[6].Name != "backup-20261202.hnback" {
+		t.Error(l)
+	}
+}
+
+func TestBackupClock(t *testing.T) {
+	dir, now := t.TempDir(), time.Now()
+	ok := `{"format":"hacknyang-backup","docs":[]}`
+	for i := 1; i <= 9; i++ { // 시계가 앞서 있던 때에 만든 것
+		_ = os.WriteFile(filepath.Join(dir, "backup-"+now.AddDate(1, 0, i).Format("20060102")+".hnback"), []byte(ok), 0o600)
+	}
+	old, young := filepath.Join(dir, "writing-1.tmp"), filepath.Join(dir, "writing-2.tmp")
+	_ = os.WriteFile(old, []byte("x"), 0o600)
+	_ = os.WriteFile(young, []byte("x"), 0o600)
+	_ = os.Chtimes(old, now.Add(-25*time.Hour), now.Add(-25*time.Hour))
+	if err := writeBackup(dir, ok, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readBackup(dir, "backup-"+now.Format("20060102")+".hnback"); err != nil {
+		t.Error("방금 만든 백업을 치웠다")
+	}
+	if _, err := os.Stat(old); err == nil {
+		t.Error("쓰다 만 파일이 남았다")
+	}
+	if _, err := os.Stat(young); err != nil {
+		t.Error("다른 창이 쓰고 있을 수 있는 파일을 지웠다")
+	}
+}
+
+func TestSaveText(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "계획.hnflow")
+	if err := saveText(p, "옛것"); err != nil {
+		t.Fatal(err)
+	}
+	was := writeAll
+	writeAll = func(f *os.File, s string) error { _, _ = f.WriteString(s[:1]); return errors.New("자리가 없음") } // 적는 도중에 디스크가 가득 찼다
+	err := saveText(p, "new")
+	writeAll = was
+	if b, _ := os.ReadFile(p); err == nil || string(b) != "옛것" {
+		t.Errorf("저장이 실패했는데 옛 파일이 바뀌었다: %q %v", b, err)
+	}
+	if err := saveText(p, "새것"); err != nil {
+		t.Error(err)
+	}
+	if b, _ := os.ReadFile(p); string(b) != "새것" {
+		t.Errorf("%q", b)
+	}
+	if l, _ := os.ReadDir(filepath.Dir(p)); len(l) != 1 {
+		t.Error("쓰다 만 파일이 남았다", l)
+	}
+	for _, c := range []struct {
+		picked, path string
+		ask          bool
+	}{{p, p, false}, {strings.TrimSuffix(p, ".hnflow"), p, true}, {p + ".txt", p + ".txt.hnflow", false}} {
+		if got, ask := finalPath(c.picked, ".hnflow"); got != c.path || ask != c.ask {
+			t.Errorf("%q: %q %v", c.picked, got, ask)
 		}
 	}
 }

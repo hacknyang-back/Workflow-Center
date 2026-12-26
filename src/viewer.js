@@ -8,7 +8,7 @@ import { unpack } from './share.js';
 import { useFiles } from './files.js';
 import { resolve } from './vars.js';
 import { loadRuns, saveRuns } from './viewer-store.js';
-import { h, menuBtn, btn } from './dom.js';
+import { h, menuBtn, btn, toast } from './dom.js';
 import { t } from './i18n.js';
 import { sendBox, myCalendar } from './sendbox.js';
 
@@ -20,8 +20,8 @@ try {
   const start = () => {
     view?.destroy(); document.title = doc.title; let runs = loadRuns(doc, subs); if (!runs.length && got.run) runs = [got.run]; const host = h('main.host');
     root.replaceChildren(h('header.bar', null, h('strong.dt', null, doc.title), h('div.sp'), menuBtn(t('more'), () => [['show', t('show.name'), () => present(view.path.length ? null : view.cur)], ['find', t('find'), find, 'Ctrl+K'], ['look', t('look.title'), () => settingsBox({ onLang: start })]])), host);
-    const keep = (_, rest) => saveRuns(doc, rest);
-    view = new Reader(host, doc, { subs, runs, keeper: { change: (run, fn, all) => saveRuns(doc, all), drop: keep }, changes: got.changes, onSend: (run) => { saveRuns(doc, view.runs.includes(run) ? view.runs : [run, ...view.runs]); sendBox(doc, subs, run, (fn) => view.change(fn, { whole: true })); }, /* 번호를 남겨, 다시 보내도 같은 사람의 기록이 되게 한다 */ onCalendar: (run) => myCalendar(doc, subs, run) });
+    let told = false; const save = (all, gone) => { if (!saveRuns(doc, all, gone) && !told) { told = true; toast(t('viewer.nosave')); } };
+    view = new Reader(host, doc, { subs, runs, keeper: { change: (run, fn, all) => save(all), drop: (gone, rest) => save(rest, [gone.id]) }, changes: got.changes, onSend: (run) => { save(view.runs.includes(run) ? view.runs : [run, ...view.runs]); sendBox(doc, subs, run, (fn) => view.change(fn, { whole: true })); }, /* 번호를 남겨, 다시 보내도 같은 사람의 기록이 되게 한다 */ onCalendar: (run) => myCalendar(doc, subs, run) });
   };
   start(); addEventListener('pagehide', () => view.flush()); addEventListener('storage', (e) => { if (e.key === 'hnflow.runs.' + doc.id) view.sync(loadRuns(doc, subs)); });
   document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && !document.querySelector('dialog[open],.present,.guide-box')) { e.preventDefault(); find(); } });

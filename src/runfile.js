@@ -5,7 +5,7 @@ export const NO_TIME = '1970-01-01T00:00:00.000Z'; // "언제 했는지는 뺐�
 const each = (o, f) => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [k, f(v)]));
 
 export function toRunFile(doc, subs, run, { name = true, times = false, answers = false, now = new Date() } = {}) {
-  const r = normalizeRun(run, doc, subs), slim = (p) => ({ done: times ? p.done : each(p.done, () => NO_TIME), seen: each(p.seen, () => NO_TIME), picks: p.picks, answers: answers ? p.answers : {}, ...(p.stuck ? { stuck: p.stuck } : {}) });
+  const r = normalizeRun(run, doc, subs), slim = (p) => ({ done: times ? p.done : each(p.done, () => NO_TIME), seen: each(p.seen, () => NO_TIME), picks: p.picks, answers: answers ? p.answers : {}, ...(p.stuck ? { stuck: times ? p.stuck : each(p.stuck, (s) => ({ why: s.why, at: NO_TIME })) } : {}) });
   return { format: PROGRESS, v: 1, doc: { id: doc.id, title: doc.title }, sent: now.toISOString(), run: { id: r.id, name: name ? r.name : '', start: r.start, ...slim(r), ...(r.subs ? { subs: each(r.subs, slim) } : {}) } };
 }
 // 믿지 못할 파일이다. 어느 흐름의 것인지만 읽고, 기록은 그 흐름을 찾은 뒤 normalizeRun 으로 거른다.

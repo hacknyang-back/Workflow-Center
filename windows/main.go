@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 	"unsafe"
 
@@ -79,7 +80,8 @@ type openFileName struct {
 }
 
 // 흐름과 표처럼 글로 된 파일은 저장할 곳을 늘 사람이 고른다(그림과 첨부는 WebView2 가 내려받기 폴더에 둔다).
-func askSave(hwnd uintptr, name string) string {
+// 그만두면 빈 글, 창을 띄우지 못했으면 까닭을 돌려준다.
+func askSave(hwnd uintptr, name string) (string, error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	if r, _, _ := ole32.NewProc("CoInitializeEx").Call(0, 2); int32(r) >= 0 {
@@ -94,21 +96,33 @@ func askSave(hwnd uintptr, name string) string {
 	copy(buf, n)
 	o := openFileName{owner: hwnd, filter: &filter[0], file: &buf[0], maxFile: uint32(len(buf)), defExt: u16(ext[1:]), flags: 0x2 | 0x4 | 0x8 | 0x800 | 0x80000}
 	o.size = uint32(unsafe.Sizeof(o))
-	if r, _, _ := comdlg32.NewProc("GetSaveFileNameW").Call(uintptr(unsafe.Pointer(&o))); r == 0 {
-		return ""
+	for {
+		if r, _, _ := comdlg32.NewProc("GetSaveFileNameW").Call(uintptr(unsafe.Pointer(&o))); r == 0 {
+			if why, _, _ := comdlg32.NewProc("CommDlgExtendedError").Call(); why != 0 {
+				return "", fmt.Errorf("저장 창을 띄우지 못했습니다(%#x).", why)
+			}
+			return "", nil
+		}
+		path, ask := finalPath(windows.UTF16ToString(buf), ext)
+		if !ask {
+			return path, nil
+		}
+		if r, _, _ := user32.NewProc("MessageBoxW").Call(hwnd, uintptr(unsafe.Pointer(u16(filepath.Base(path)+"이(가) 이미 있습니다.\n바꾸시겠습니까?"))), uintptr(unsafe.Pointer(u16(title))), 0x4|0x30|0x100); r == 6 {
+			return path, nil
+		}
 	}
-	return withExt(windows.UTF16ToString(buf), ext)
 }
 
 // 스스로 확인할 때는 창을 누를 사람이 없으니 보고서 옆에 저장한다
-func saveBeside(report string) func(uintptr, string) string {
-	return func(_ uintptr, name string) string { return strings.TrimSuffix(report, ".json") + "-saved" + filepath.Ext(name) }
+func saveBeside(report string) func(uintptr, string) (string, error) {
+	return func(_ uintptr, name string) (string, error) {
+		return strings.TrimSuffix(report, ".json") + "-saved" + filepath.Ext(name), nil
+	}
 }
 
-func openLink(raw string) {
-	if u, ok := webLink(raw); ok {
-		_ = windows.ShellExecute(0, u16("open"), u16(u), nil, nil, windows.SW_SHOWNORMAL)
-	}
+func openLink(raw string) bool {
+	u, ok := webLink(raw)
+	return ok && windows.ShellExecute(0, u16("open"), u16(u), nil, nil, windows.SW_SHOWNORMAL) == nil
 }
 
 func windowSize() (uint, uint) {
@@ -179,6 +193,7 @@ func main() {
 	hwnd := uintptr(w.Window())
 	// 저장 창은 따로 띄운다. 화면이 보낸 신호를 처리하는 도중에 창을 열면 WebView2 가 멈출 수 있다.
 	key := newKey()
+	var saving sync.WaitGroup // 적고 있는 저장. 창을 닫아도 다 적은 뒤에 끝낸다
 	must(w.Bind("_hnSave", func(k string, id int, name, text string) {
 		if !sameKey(k, key) {
 			return
@@ -187,21 +202,21 @@ func main() {
 			res := map[string]string{}
 			if clean, ok := safeName(name); !ok {
 				res["error"] = "저장할 수 없는 파일 이름입니다."
-			} else if p := pick(hwnd, clean); p != "" {
-				if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			} else if p, err := pick(hwnd, clean); err != nil {
+				res["error"] = err.Error()
+			} else if p != "" {
+				saving.Add(1)
+				if err := saveText(p, text); err != nil {
 					res["error"] = err.Error()
 				}
+				saving.Done()
 				res["path"] = p
 			}
 			b, _ := json.Marshal(res)
 			w.Dispatch(func() { w.Eval(fmt.Sprintf("self._hnDone(%d,%s)", id, b)) })
 		}()
 	}))
-	must(w.Bind("_hnOpenLink", func(k, raw string) {
-		if sameKey(k, key) {
-			openLink(raw)
-		}
-	}))
+	must(w.Bind("_hnOpenLink", func(k, raw string) bool { return sameKey(k, key) && openLink(raw) }))
 	parts := split(op, 1<<19)
 	must(w.Bind("_hnPart", func(k string, i int) string {
 		if !sameKey(k, key) || i < 0 || i >= len(parts) {
@@ -260,6 +275,7 @@ func main() {
 	w.SetSize(420, 520, webview2.HintMin)
 	w.Navigate(fileURL(index))
 	w.Run()
+	saving.Wait()
 }
 
 func must(err error) {

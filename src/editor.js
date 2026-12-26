@@ -17,8 +17,8 @@ const snap = (v) => Math.round(v / GRID) * GRID;
 let clip = null; // 다른 흐름으로도 붙여 넣을 수 있다
 
 export class Editor {
-  constructor(root, doc, { save, onState = () => {}, folders = [], flows = () => [], newFlow = null, openFlow = null, at = null }) {
-    this.doc = doc; this.save = save; this.onState = onState; Object.assign(this, { folders, flows, newFlow, openFlow }); this.undo = []; this.redo = []; this.dirty = false; this.sel = { type: null }; this.open = new Set();
+  constructor(root, doc, { save, settle = async () => true, onState = () => {}, folders = [], flows = () => [], newFlow = null, openFlow = null, at = null }) {
+    this.doc = doc; this.save = save; this.onState = onState; Object.assign(this, { settle, folders, flows, newFlow, openFlow }); this.undo = []; this.redo = []; this.dirty = false; this.sel = { type: null }; this.open = new Set();
     this.rail = h('div.rail', { role: 'toolbar', 'aria-label': t('ed.rail'), 'aria-orientation': 'vertical' }, tools().map(([k, name, tip]) => this.tool(k, name, tip)), h('span.gap'), h('button.tool', { type: 'button', title: t('ed.tidy.tip'), onclick: () => this.tidy() }, icon('tidy', 22), h('span', null, t('ed.tidy'))));
     this.stage = h('div.stage'); this.side = h('section.side', { 'aria-label': t('ed.side') }); this.el = h('div.editor', null, this.rail, h('div.mid', null, this.stage), this.side); root.append(this.el);
     this.board = new Board(this.stage, { edit: true, on: {
@@ -94,11 +94,11 @@ export class Editor {
     this.pick([]); toast(s.type === 'nodes' ? (n > 1 ? t('ed.nodes.gone', { n }) : t('ed.node.gone')) : s.type === 'edge' ? t('ed.edge.gone') : t('ed.area.gone'), { label: t('undo'), run: () => this.back() });
   }
   copy() { const s = new Set(this.ids()); if (s.size) { clip = structuredClone({ nodes: this.doc.nodes.filter((n) => s.has(n.id)), edges: this.doc.edges.filter((e) => s.has(e.from) && s.has(e.to)) }); this.pasted = 0; } return s.size; }
-  paste() { if (!clip) return; if (this.doc.nodes.length + clip.nodes.length > MAX.nodes) return toast(t('ed.paste.full')); const d = 40 * (this.pasted = (this.pasted || 0) + 1), c = cloneNodes(clip.nodes, clip.edges, d, d); this.change(() => { this.doc.nodes.push(...c.nodes); this.doc.edges.push(...c.edges); }); this.pick(c.nodes.map((n) => n.id)); this.board.reveal(c.nodes[0].id); }
+  paste() { if (!clip) return; if (this.doc.nodes.length + clip.nodes.length > MAX.nodes || this.doc.edges.length + clip.edges.length > MAX.edges) return toast(t('ed.paste.full')); const d = 40 * (this.pasted = (this.pasted || 0) + 1), c = cloneNodes(clip.nodes, clip.edges, d, d); this.change(() => { this.doc.nodes.push(...c.nodes); this.doc.edges.push(...c.edges); }); this.pick(c.nodes.map((n) => n.id)); this.board.reveal(c.nodes[0].id); }
   duplicate() { const keep = clip; if (this.copy()) this.paste(); clip = keep; }
   key(e) {
     if (document.querySelector('dialog[open],.present,.guide-box')) return; const typing = e.target.closest?.('input:not([type=checkbox]):not([type=radio]),textarea,select'), mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase(), stop = () => e.preventDefault();
-    if (mod && k === 's') { stop(); this.flush(); return toast(t('ed.saved')); }
+    if (mod && k === 's') { stop(); this.flush(); return this.settle().then((ok) => { if (ok) toast(t('ed.saved')); }); } // 정말 저장된 뒤에만 저장했다고 한다
     if (typing) { if (e.key === 'Escape') e.target.blur(); return; }
     if (mod && k === 'z') { stop(); return e.shiftKey ? this.forth() : this.back(); } if (mod && k === 'y') { stop(); return this.forth(); }
     if (mod && k === 'a') { stop(); return this.pick(this.doc.nodes.map((n) => n.id)); } if (mod && k === 'c') { if (!String(getSelection())) this.copy(); return; } if (mod && k === 'x') { if (this.copy()) this.remove(); return; } if (mod && k === 'v') { stop(); return this.paste(); } if (mod && k === 'd') { stop(); return this.duplicate(); }

@@ -3,7 +3,7 @@ import { progress, dueDate, dueLabel, dayKey } from './model.js';
 import { t } from './i18n.js';
 
 // ── 표 ── 엑셀은 = + - @ 로 시작하는 칸을 셈으로 실행한다. 앞에 ' 를 붙여 글로만 읽게 한다.
-export const cell = (v) => { let s = String(v ?? ''); if (/^[\s\u00a0\u200b]*[=+\-@\t\r\n|%\uff1d\uff0b\uff0d\uff20]/.test(s)) s = "'" + s; s = s.replace(/([;\t\r\n][ \u00a0]{0,20})(?=[=+\-@\uff1d\uff0b\uff0d\uff20])/g, "$1'"); /* 칸을 ; 로 나누는 나라의 엑셀은 칸 가운데서도 새 칸을 시작한다 */ return '"' + s.replace(/"/g, '""') + '"'; };
+export const cell = (v) => { let s = String(v ?? ''); if (/^[\s\u00a0\u200b\ufeff]*[=+\-@\t\r\n|%\uff1d\uff0b\uff0d\uff20]/.test(s)) s = "'" + s; s = s.replace(/[;\t\r\n][\s;"\u00a0\u200b-\u200d\u2060\ufeff]*(?=[=+\-@\uff1d\uff0b\uff0d\uff20])/g, "$&'"); /* 칸을 ; 로 나누는 나라의 엑셀은 칸 가운데서도 새 칸을 시작한다. 사이에 따옴표나 보이지 않는 글자를 끼워도 마찬가지다 */ return '"' + s.replace(/"/g, '""') + '"'; };
 // 앞의 \ufeff 는 엑셀이 한글을 바르게 읽게 하는 표시다
 export const toCsv = (rows) => '\ufeff' + rows.map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';
 export function peopleCsv(rows) {

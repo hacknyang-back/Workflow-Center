@@ -71,15 +71,17 @@ async function fromOld(got) {
 }
 // 창이 갑자기 닫혔을 때 적어 둔 마지막 모습을 되살린다
 async function replay(got) {
-  for (const key of lsKeys('hot.')) {
-    const h = readLs(key); ls.removeItem(P + key); if (!h) continue; let doc; try { doc = normalize(h.doc); } catch { continue; }
-    const now = await loadDoc(doc.id); if (now.doc && now.doc.edited >= doc.edited) continue;
-    if (now.missing && h.rev) continue; // 다른 창에서 지운 흐름
-    if (now.doc && now.rev !== h.rev) { doc.id = uid('d'); doc.title = (doc.title.slice(0, 66) + ' (' + new Date(doc.edited).toLocaleTimeString() + ')'); }
-    const r = await saveDoc(doc, now.doc && now.rev === h.rev ? now.rev : 0).catch(() => null); if (r?.ok) got.saved = doc.title;
-  }
+  for (const key of lsKeys('hot.')) { const r = await revive(key.slice(4)).catch(() => null); if (r?.saved) got.saved = r.saved; }
 }
-export function keepHot(doc, rev) { try { ls?.setItem(P + 'hot.' + doc.id, JSON.stringify({ rev, doc })); } catch { /* 자리가 없으면 그만둔다 */ } }
+// 되살려 저장했으면 { saved: 이름 }, 아직 저장하지 못했으면 { late: 문서, rev }. 하나뿐인 사본이라, 저장소에 적힌 것을 본 뒤에만 지운다
+export async function revive(id) {
+  if (!ls || kind !== 'disk') return null; const h = readLs('hot.' + id); let doc; try { doc = normalize(h.doc); } catch { dropHot(id); return null; }
+  const now = await loadDoc(doc.id), late = { late: structuredClone(doc), rev: h.rev }; if ((now.doc && !h.apart && now.doc.edited >= doc.edited) || (now.missing && h.rev)) { dropHot(id); return null; } // 이미 적혔거나, 다른 창에서 지운 흐름
+  if (now.bad || (now.doc && now.rev !== h.rev)) { doc.id = uid('d'); doc.title = (doc.title.slice(0, 66) + ' (' + new Date(doc.edited).toLocaleTimeString() + ')'); }
+  const r = await saveDoc(doc, now.doc && now.rev === h.rev ? now.rev : 0).catch(() => null); if (!r?.ok) return late; dropHot(id); return { saved: doc.title };
+}
+// apart: 다른 창과 겹쳐서 저장소에 적히지 않은 것. 저장소의 것이 더 새것이어도 이미 적힌 것이 아니다
+export function keepHot(doc, rev, apart = false) { try { ls?.setItem(P + 'hot.' + doc.id, JSON.stringify({ rev, doc, apart })); } catch { /* 자리가 없으면 그만둔다 */ } }
 export function dropHot(id) { try { ls?.removeItem(P + 'hot.' + id); } catch { /* 없음 */ } }
 
 // ── 흐름 ──
@@ -140,7 +142,10 @@ export async function mergeRuns(docId, runs) {
   let n = 0; await tx(['runs'], 'readwrite', async (s) => { const rec = (await s('runs').get(docId)) || { id: docId, runs: [] }; n = 0; for (const r of runs) { const at = rec.runs.findIndex((x) => x.id === r.id); if (at < 0) { if (rec.runs.length >= 500) break; rec.runs.push(r); n++; } else if ((rec.runs[at].edited || '') < (r.edited || '')) { rec.runs[at] = r; n++; } } if (n) await s('runs').put(rec); }); if (n) tell('runs', docId); return n;
 }
 // 백업에서 되살리면 지금 있는 기록 가운데 몇 개가 바뀌는가
-export async function runsLost(docId, runs) { const have = (await tx(['runs'], 'readonly', (s) => s('runs').get(docId)))?.runs || []; return runs.filter((r) => have.some((x) => x.id === r.id && (x.edited || '') < (r.edited || '') && JSON.stringify(x.done) !== JSON.stringify(r.done))).length; }
+// 고친 때와 빈 칸은 빼고, 적힌 것을 모두 견준다. 하위 흐름, 막힌 까닭, 이름, 시작일도 잃으면 안 되는 기록이다
+const bare = (v, top = false) => { if (!v || typeof v !== 'object' || Array.isArray(v)) return v; const out = {}; for (const k of Object.keys(v).sort()) { const x = top && k === 'edited' ? '' : bare(v[k]); if (x !== '' && x != null && !(typeof x === 'object' && !Object.keys(x).length)) out[k] = x; } return out; };
+const bareOf = (r) => JSON.stringify(bare(r, true));
+export async function runsLost(docId, runs) { const have = (await tx(['runs'], 'readonly', (s) => s('runs').get(docId)))?.runs || []; return runs.filter((r) => have.some((x) => x.id === r.id && (x.edited || '') < (r.edited || '') && bareOf(x) !== bareOf(r))).length; }
 export async function dropRun(docId, runId) { await tx(['runs'], 'readwrite', async (s) => { const rec = await s('runs').get(docId); if (rec) { rec.runs = rec.runs.filter((r) => r.id !== runId); await s('runs').put(rec); } }); tell('runs', docId); }
 
 // ── 판 기록 ── why: auto 저절로, named 이름 붙임, sent 내보냄, back 되돌리기 직전, clash 다른 창과 겹침

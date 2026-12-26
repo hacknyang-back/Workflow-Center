@@ -42,7 +42,7 @@ export function webUrl(v) {
   if (typeof v !== 'string' || v.length > LEN.url) return '';
   let s = v.trim(); if (!s) return '';
   if (/^[\w-]+(\.[\w-]+)+([/?#]|$)/.test(s)) s = 'https://' + s; // 앞을 빼고 적은 주소
-  try { const u = new URL(s); return (u.protocol === 'https:' || u.protocol === 'http:') && u.hostname && !u.username && !u.password ? u.href : ''; } catch { return ''; }
+  try { const u = new URL(s); return (u.protocol === 'https:' || u.protocol === 'http:') && u.hostname && !u.username && !u.password && u.href.length <= LEN.url ? u.href : ''; } catch { return ''; }
 }
 export const isVideo = (url) => { try { return /^(?:(?:www|m)\.)?(?:youtube\.com|youtu\.be|youtube-nocookie\.com|vimeo\.com)$/.test(new URL(url).hostname); } catch { return false; } };
 
@@ -205,7 +205,14 @@ export function walk(doc, run, subs = null) {
 const unsureOf = new WeakMap();
 export function unsure(doc, picks = {}) {
   const key = JSON.stringify(picks); let m = unsureOf.get(doc); if (!m) unsureOf.set(doc, (m = new Map())); if (m.has(key)) return m.get(key); if (m.size > 200) m.clear();
-  const act = activeNodes(doc, picks), out = new Set(); for (const b of act) { const ways = b.kind === 'branch' ? outs(doc, b.id) : []; if (ways.length < 2 || ways.some((e) => e.id === picks[b.id])) continue; const seen = ways.slice(0, 12).map((e) => new Set(activeNodes(doc, { ...picks, [b.id]: e.id }).map((n) => n.id))); for (const n of act) if (seen.some((s) => !s.has(n.id))) out.add(n.id); }
+  // 갈래마다 닿는 칸만 번호로 센다. 차례까지 만들면 갈림길이 많은 파일에서 화면이 몇 분씩 멈춘다
+  const act = activeNodes(doc, picks), out = new Set(), net = links(doc), no = new Map(doc.nodes.map((n, i) => [n.id, i])), into = (l) => l.map((e) => no.get(e.to));
+  const next = doc.nodes.map((n) => { const es = net.out.get(n.id), one = n.kind === 'branch' && es.find((e) => e.id === picks[n.id]); return into(one ? [one] : es); });
+  const tops = [...new Set([firstNode(doc, net), ...doc.nodes.filter((n) => n.kind !== 'note' && !net.into.get(n.id))])].filter(Boolean).map((n) => no.get(n.id)), mark = new Uint32Array(doc.nodes.length); let turn = 0;
+  for (const b of act) {
+    const ways = b.kind === 'branch' ? net.out.get(b.id) : []; if (ways.length < 2 || ways.some((e) => e.id === picks[b.id])) continue; const at = no.get(b.id), all = next[at];
+    for (const w of into(ways.slice(0, 12))) { next[at] = [w]; turn++; const st = tops.filter((i) => mark[i] !== turn && (mark[i] = turn)); while (st.length) for (const j of next[st.pop()]) if (mark[j] !== turn) { mark[j] = turn; st.push(j); } for (const n of act) if (mark[no.get(n.id)] !== turn) out.add(n.id); } next[at] = all;
+  }
   m.set(key, out); return out;
 }
 export function progress(doc, run, today = dayKey(new Date()), subs = null) {

@@ -3,7 +3,7 @@ import { h, put, btn, iconBtn, icon, confirmBox, dayInput } from './dom.js';
 import { Board, zoomBar, calm } from './board.js';
 import { showBlock } from './blocks.js';
 import { foldView, foldMap } from './fold.js';
-import { outs, ins, firstNode, activeNodes, tasksOf, blankRun, partOf, progress, kindName, isVideo, dayKey, shortDay } from './model.js';
+import { outs, ins, firstNode, activeNodes, tasksOf, blankRun, isUsed, partOf, progress, kindName, isVideo, dayKey, shortDay } from './model.js';
 import { t } from './i18n.js';
 import { hasDue } from './sendbox.js';
 import { look, SIZES } from './look.js';
@@ -51,7 +51,7 @@ export class Reader {
     this.marks(); this.drawToc(); this.drawBar(); this.board.setNotes(this.notes());
   }
   // 다른 창에서 바뀐 기록을 받아들인다
-  sync(runs) { const mine = runs.find((r) => r.id === this.run.id); if (!mine) return; this.runs = runs; this.run = mine; this.board.kept = null; this.drawBoard(); if (this.pane.contains(document.activeElement) && document.activeElement.matches('textarea')) { this.marks(); this.drawToc(); } else this.render(); }
+  sync(runs) { const mine = runs.find((r) => r.id === this.run.id) || (!this.multi && !isUsed(this.run) && runs[0]); /* 받은 파일을 두 탭에서 열었고 여기서는 아직 한 일이 없으면, 다른 탭의 기록을 함께 쓴다 */ if (!mine) return; this.runs = runs; this.run = mine; this.board.kept = null; this.drawBoard(); if (this.pane.contains(document.activeElement) && document.activeElement.matches('textarea')) { this.marks(); this.drawToc(); } else this.render(); }
   marks() {
     const act = new Set(activeNodes(this.doc, this.part.picks).map((n) => n.id)), { seen, picks } = this.part, ink = new Set(), offEdges = new Set();
     for (const e of this.doc.edges) { const p = picks[e.from]; if (seen[e.from] && seen[e.to] && (!p || p === e.id) && (p || this.by.get(e.from).kind !== 'branch')) ink.add(e.id); if (p && p !== e.id && outs(this.doc, e.from).some((x) => x.id === p)) offEdges.add(e.id); }
@@ -141,7 +141,7 @@ export class Reader {
       if (!s && !open) return put(box, h('button.link', { type: 'button', onclick: () => { draw(true); box.querySelector('textarea').focus(); } }, icon('stuck', 16), t('stuck.ask')));
       const ta = h('textarea', { rows: 2, maxlength: 300, 'aria-label': t('stuck.why'), placeholder: t('stuck.ph') }); ta.value = s?.why || '';
       const keep = () => { const why = ta.value.trim(); if (!why) return ta.focus(); const at = new Date().toISOString(); this.change((r) => { (r.stuck ||= {})[n.id] = { why, at }; }); draw(); };
-      put(box, h('b', null, icon('stuck', 17), t('stuck.title')), ta, h('div.inline', null, btn(t(s ? 'stuck.save' : 'stuck.put'), { class: 'small', onclick: keep }), btn(t(s ? 'stuck.clear' : 'cancel'), { class: 'small ghost', onclick: () => { if (s) this.change((r) => { if (r.stuck) { delete r.stuck[n.id]; if (!Object.keys(r.stuck).length) delete r.stuck; } }); draw(); } }), s && h('small.dim', null, t('stuck.at', { d: shortDay(new Date(s.at)) }))), s && !this.multi && this.onSend && h('p.stuck-go', null, t('stuck.unsent'), ' ', h('button.link', { type: 'button', onclick: () => this.onSend(this.run) }, t('run.send'))));
+      put(box, h('b', null, icon('stuck', 17), t('stuck.title')), ta, h('div.inline', null, btn(t(s ? 'stuck.save' : 'stuck.put'), { class: 'small', onclick: keep }), btn(t(s ? 'stuck.clear' : 'cancel'), { class: 'small ghost', onclick: () => { if (s) this.change((r) => { if (r.stuck) { delete r.stuck[n.id]; if (!Object.keys(r.stuck).length) delete r.stuck; } }); draw(); } }), s?.at > '1971' && h('small.dim', null, t('stuck.at', { d: shortDay(new Date(s.at)) }))), s && !this.multi && this.onSend && h('p.stuck-go', null, t('stuck.unsent'), ' ', h('button.link', { type: 'button', onclick: () => this.onSend(this.run) }, t('run.send'))));
     }; draw(); return box;
   }
   drawBar() {

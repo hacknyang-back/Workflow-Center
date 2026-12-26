@@ -53,6 +53,48 @@ func withExt(path, ext string) string {
 	return path + ext
 }
 
+// 저장 창은 사람이 고른 이름만 보고 덮어쓸지 묻는다. 확장자를 붙여 이름이 달라졌는데 그 파일이 이미 있으면 여기서 다시 물어야 한다.
+func finalPath(picked, ext string) (path string, ask bool) {
+	path = withExt(picked, ext)
+	if path == picked {
+		return path, false
+	}
+	_, err := os.Lstat(path)
+	return path, err == nil
+}
+
+var writeAll = func(f *os.File, text string) error { _, err := f.WriteString(text); return err }
+
+// 옆에 다 적은 뒤에 이름을 바꾼다. 적다가 자리가 모자라거나 꺼져도 먼저 있던 파일은 그대로다.
+func saveText(path, text string) error {
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), "HackNyang-*.tmp")
+	if err != nil { // 파일을 새로 만들 수 없는 폴더라도 있던 파일에는 적을 수 있다
+		return os.WriteFile(path, []byte(text), 0o644)
+	}
+	defer os.Remove(f.Name()) // 이름을 바꾼 뒤에는 지울 것이 없다
+	if err := finish(f, text); err != nil {
+		return err
+	}
+	if os.Rename(f.Name(), path) != nil { // 이름은 바꿀 수 없어도 적을 수는 있는 자리(다른 프로그램이 열어 둔 파일)
+		return os.WriteFile(path, []byte(text), 0o644)
+	}
+	return nil
+}
+
+func finish(f *os.File, text string) error {
+	err := writeAll(f, text)
+	if e := f.Sync(); err == nil {
+		err = e
+	}
+	if e := f.Close(); err == nil {
+		err = e
+	}
+	return err
+}
+
 // 흐름 안의 주소는 http 와 https 만 기본 브라우저로 넘긴다.
 func webLink(raw string) (string, bool) {
 	u, err := url.Parse(raw)
@@ -136,12 +178,13 @@ func pageWith(page string, o *opened) string {
 // 브라우저 저장소가 통째로 망가져도 되살릴 수 있게, 자료 폴더의 backup 에 하루에 하나씩 둔다.
 // 화면은 내용만 건넨다. 어디에 어떤 이름으로 쓸지는 여기서 정하고, 읽을 때도 이 폴더의 정해진 이름만 받는다.
 const (
-	backupKeep = 7
+	backupKeep = 7 // 며칠 치를 두는가
+	backupMore = 4 // 그날의 것을 덮지 않고 따로 두는 수
 	backupMax  = 64 << 20
 	backupPart = 1 << 19
 )
 
-var backupName = regexp.MustCompile(`^backup-\d{8}\.hnback$`)
+var backupName = regexp.MustCompile(`^backup-(\d{8})(-\d)?\.hnback$`)
 
 type backupInfo struct {
 	Name string `json:"name"`
@@ -162,25 +205,71 @@ func writeBackup(dir, text string, now time.Time) error {
 		return err
 	}
 	defer os.Remove(f.Name()) // 이름을 바꾼 뒤에는 지울 것이 없다
-	_, err = f.WriteString(text)
-	if e := f.Sync(); err == nil {
-		err = e
-	}
-	if e := f.Close(); err == nil {
-		err = e
-	}
-	if err != nil {
+	if err := finish(f, text); err != nil {
 		return err
 	}
-	if err := os.Rename(f.Name(), filepath.Join(dir, "backup-"+now.Format("20060102")+".hnback")); err != nil {
+	name := "backup-" + now.Format("20060102")
+	path := filepath.Join(dir, name+".hnback")
+	if old, err := os.ReadFile(path); err == nil && losesFlow(old, []byte(text)) {
+		// 저장소가 사라졌거나 흐름을 지운 뒤다. 그날의 백업을 덮으면 사라진 흐름을 되살릴 길이 없어진다
+		for i := 1; i <= backupMore; i++ {
+			aside := filepath.Join(dir, fmt.Sprintf("%s-%d.hnback", name, i))
+			if _, err := os.Lstat(aside); err != nil || i == backupMore { // 자리가 다 찼으면 마지막 것만 바꾼다
+				if err := os.Rename(path, aside); err != nil {
+					return err
+				}
+				break
+			}
+		}
+	}
+	if err := os.Rename(f.Name(), path); err != nil {
 		return err
 	}
-	if l := listBackups(dir); len(l) > backupKeep {
-		for _, b := range l[backupKeep:] {
+	tidyBackups(dir, now)
+	return nil
+}
+
+// 옛 백업에 있던 흐름이 새 백업에는 없는가
+func losesFlow(old, text []byte) bool {
+	type pack struct {
+		Docs []struct {
+			ID string `json:"id"`
+		} `json:"docs"`
+	}
+	var a, b pack
+	if json.Unmarshal(old, &a) != nil || json.Unmarshal(text, &b) != nil {
+		return false
+	}
+	has := map[string]bool{}
+	for _, d := range b.Docs {
+		has[d.ID] = true
+	}
+	for _, d := range a.Docs {
+		if !has[d.ID] {
+			return true
+		}
+	}
+	return false
+}
+
+// 이레 치만 남기고, 쓰다 만 파일을 치운다. 시계가 앞서 있던 때의 백업이 있어도 오늘 것은 지우지 않는다.
+func tidyBackups(dir string, now time.Time) {
+	days, today := map[string]bool{}, now.Format("20060102")
+	for _, b := range listBackups(dir) {
+		day := backupName.FindStringSubmatch(b.Name)[1]
+		if len(days) < backupKeep {
+			days[day] = true
+		}
+		if !days[day] && day != today {
 			_ = os.Remove(filepath.Join(dir, b.Name))
 		}
 	}
-	return nil
+	left, _ := filepath.Glob(filepath.Join(dir, "writing-*.tmp"))
+	for _, p := range left {
+		if i, err := os.Lstat(p); err == nil && i.Mode().IsRegular() && time.Since(i.ModTime()) > 24*time.Hour { // 다른 창이 지금 쓰고 있는 것일 수 있다
+			_ = os.Remove(p)
+		}
+	}
 }
 
 // 새것부터

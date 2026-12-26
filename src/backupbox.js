@@ -6,13 +6,15 @@ import { whenText } from './history.js';
 import { saveFile, saveError } from './share.js';
 import { dayKey } from './model.js';
 
+const OPEN = 60e6; // 이보다 큰 파일은 다시 열 수 없다(app.js 의 OPEN)
+
 const size = (n) => (n < 1e6 ? t('bak.kb', { n: Math.max(1, Math.round(n / 1024)) }) : t('bak.mb', { n: (n / 1048576).toFixed(1) }));
 // app: { state(doc) → same|changed|gone|broken, restore(backup, ids) }
 export async function backupBox(app) {
   const list = h('ul.baks'), draw = async () => { const l = await listBackups(); put(list, l.length ? l.map((b) => h('li', null, icon(b.out ? 'save' : 'history', 20), h('span', null, h('b', null, whenText(b.at)), h('small', null, [b.docs != null && t('bak.docs', { n: b.docs }), b.runs > 0 && t('bak.runs', { n: b.runs }), size(b.size), b.out && t('bak.out')].filter(Boolean).join(', '))), btn(t('bak.look'), { class: 'small', onclick: () => open(b) }))) : h('li.none', null, t('bak.none'))); };
   const open = async (b) => { let got; try { got = await b.read(); } catch { return toast(t('bak.cannot')); } d.close(); pickBox(app, got); };
   const now = btn(t('bak.now'), { onclick: async () => { now.disabled = true; const r = await autoBackup(true).catch(() => 'fail'); now.disabled = false; toast(t('bak.did.' + r)); await draw(); } }, 'history');
-  const file = btn(t('bak.file'), { class: 'main', onclick: async () => { try { const b = await makeBackup({ files: true }); if (await saveFile(t('bak.name', { d: dayKey(new Date()) }) + '.hnback', b.text, 'application/json')) toast(b.left ? t('bak.left', { n: b.left }) : b.bad ? t('bak.badn', { n: b.bad }) : t('out.done')); } catch (e) { toast(saveError(e)); } } }, 'save');
+  const file = btn(t('bak.file'), { class: 'main', onclick: async () => { try { const b = await makeBackup({ files: true }); if (new Blob([b.text]).size > OPEN) return toast(t('bak.big')); if (await saveFile(t('bak.name', { d: dayKey(new Date()) }) + '.hnback', b.text, 'application/json')) toast(b.left ? t('bak.left', { n: b.left }) : b.bad ? t('bak.badn', { n: b.bad }) : t('out.done')); } catch (e) { toast(saveError(e)); } } }, 'save');
   const d = modal(t('bak'), [h('p', null, t('bak.text')), list, h('h3', null, t('bak.keep')), h('p.dim', null, t('bak.keep.tip'))], [now, btn(t('bak.read'), { onclick: () => { d.close(); app.chooseFile(); } }, 'open'), file]); d.classList.add('bak-box'); await draw(); return d;
 }
 // 무엇을 되살릴지 고른다. 지금 없는 것과 깨진 것만 미리 골라 둔다.

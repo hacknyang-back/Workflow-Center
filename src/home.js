@@ -2,7 +2,6 @@
 import { h, put, btn, iconBtn, modal, confirmBox, toast } from './dom.js';
 import { thumb } from './paint.js';
 import { listHeads, lasting, isBroken, deleteDoc, putBack, loadDoc } from './store.js';
-import { keepNow } from './backup.js';
 import { EXAMPLES, TEMPLATES } from './examples/index.js';
 import { BRAND } from './brand.js';
 import { textToDoc } from './text.js';
@@ -49,7 +48,7 @@ export class Home {
   }
   async remove(d) {
     const used = this.docs.filter((x) => x.id !== d.id && x.flows?.includes(d.id)); if (!(await confirmBox(t('del.title'), t('del.text', { n: d.title }) + (used.length ? ' ' + t('del.used', { n: used.map((x) => x.title).slice(0, 3).join(', ') }) : ''), t('ed.keep.del'), true))) return;
-    await keepNow().catch(() => {}); const box = await deleteDoc(d.id).catch(() => this.app.full()); this.reload(); if (box) toast(t('del.done', { n: d.title }), { label: t('undo'), run: async () => { await putBack(box).catch(() => this.app.full()); if (this.el.isConnected) this.reload(); } });
+    if (!(await this.app.keepFirst('del.title', 'del.nokeep', 'ed.keep.del', { n: d.title }))) return; const box = await deleteDoc(d.id).catch(() => this.app.full()); this.reload(); if (box) toast(t('del.done', { n: d.title }), { label: t('undo'), run: async () => { await putBack(box).catch(() => this.app.full()); if (this.el.isConnected) this.reload(); } });
   }
   // 읽지 못하는 흐름도 조용히 숨기지 않는다
   badCard(d) { return h('article.flow.broken-card', { 'data-doc': d.id }, h('div.ft-t', null, h('b', null, d.title || t('doc.untitled')), h('small', null, t('bad.card'))), h('div.acts.mine', null, btn(t('bak'), { class: 'small', onclick: () => this.app.backup() }, 'history'), iconBtn('trash', t('home.del', { n: d.title }), { onclick: () => this.remove(d) }))); }

@@ -43,23 +43,25 @@ class Drawn {
   add(e, list) { for (const sg of list) { const [v, k] = this.key(sg), at = k * 2 + v, l = this.map.get(at); if (l) l.push([e, sg]); else this.map.set(at, [[e, sg]]); } }
   each(sg, fn) { const [v, k] = this.key(sg); for (let i = k - 1; i <= k + 1; i++) for (const [e, x] of this.map.get(i * 2 + v) || []) fn(e, x); }
 }
+// 칸을 아무리 겹쳐 놓은 파일이라도 견주는 일이 이만큼을 넘으면 남은 선은 곧게 긋는다. 보통의 큰 흐름(칸 1,000개)은 여기에 닿지 않는다
+const WORK = 2e7;
 // only 를 주면 그 선만 다시 긋고 나머지는 prev 를 그대로 쓴다(끌고 있을 때)
 export function routeAll(doc, sizes, { only = null, prev = null } = {}) {
   const rects = new Map(doc.nodes.map((n) => [n.id, rectOf(n, sizes.get(n.id))])), all = [...rects], out = new Map(), nOut = {}, nIn = {}, kind = new Map(doc.nodes.map((n) => [n.id, n.kind]));
   for (const e of doc.edges) { nOut[e.from] = (nOut[e.from] || 0) + 1; nIn[e.to] = (nIn[e.to] || 0) + 1; }
   const used = new Drawn(), near = new Near(all), dist = (e) => Math.abs(rects.get(e.from).x - rects.get(e.to).x) + Math.abs(rects.get(e.from).y - rects.get(e.to).y);
-  if (only) for (const e of doc.edges) if (!only.has(e.id) && prev.has(e.id)) { out.set(e.id, prev.get(e.id)); used.add(e, segs(prev.get(e.id))); }
+  let work = 0; if (only) for (const e of doc.edges) if (!only.has(e.id) && prev.has(e.id)) { out.set(e.id, prev.get(e.id)); used.add(e, segs(prev.get(e.id))); }
   for (const e of doc.edges.filter((x) => !out.has(x.id)).sort((x, y) => dist(x) - dist(y))) {
-    const a = rects.get(e.from), b = rects.get(e.to), x0 = Math.min(a.l, b.l) - 60, x1 = Math.max(a.r, b.r) + 60, y0 = Math.min(a.t, b.t) - 60, y1 = Math.max(a.b, b.b) + 60;
+    const a = rects.get(e.from), b = rects.get(e.to); if (work > WORK) { out.set(e.id, [[a.r, a.y], [b.l, b.y]]); continue; } const x0 = Math.min(a.l, b.l) - 60, x1 = Math.max(a.r, b.r) + 60, y0 = Math.min(a.t, b.t) - 60, y1 = Math.max(a.b, b.b) + 60;
     let box = all.map(([, r]) => r).filter((r) => r.r > x0 && r.l < x1 && r.b > y0 && r.t < y1);
     if (box.length > 14) { const edge = [a, b, [...box].sort((p, q) => q.b - p.b)[0], [...box].sort((p, q) => p.t - q.t)[0]]; box = [...new Set([...edge, ...box.sort((p, q) => Math.abs(p.y - a.y) - Math.abs(q.y - a.y)).slice(0, 10)])]; }
     let best = null, low = Infinity;
     for (const [cost, pts] of candidates(a, b, box, nOut[e.from] > 1 || kind.get(e.from) === 'branch', nIn[e.to] > 1)) {
       const ss = segs(pts); let c = cost + (pts.length - 2) * 34; for (const [p, q] of ss) c += Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]);
       if (c >= low) continue;
-      for (const [p, q] of ss) { near.each(Math.min(p[0], q[0]) - NEAR, Math.min(p[1], q[1]) - NEAR, Math.max(p[0], q[0]) + NEAR, Math.max(p[1], q[1]) + NEAR, (id, r) => { if (crosses(p, q, r, id === e.from || id === e.to ? -3 : NEAR)) c += 1500; return c < low; }); if (c >= low) break; }
+      for (const [p, q] of ss) { near.each(Math.min(p[0], q[0]) - NEAR, Math.min(p[1], q[1]) - NEAR, Math.max(p[0], q[0]) + NEAR, Math.max(p[1], q[1]) + NEAR, (id, r) => { work++; if (crosses(p, q, r, id === e.from || id === e.to ? -3 : NEAR)) c += 1500; return c < low; }); if (c >= low) break; }
       if (c >= low) continue;
-      for (const sg of ss) used.each(sg, (u, x) => { if (u.from !== e.from && u.to !== e.to) { const o = overlap(sg, x); if (o > 6) c += 60 + o * 3; } });
+      for (const sg of ss) used.each(sg, (u, x) => { work++; if (u.from !== e.from && u.to !== e.to) { const o = overlap(sg, x); if (o > 6) c += 60 + o * 3; } });
       if (c < low) { low = c; best = pts; }
     }
     best = best || [[a.r, a.y], [b.l, b.y]]; out.set(e.id, best); used.add(e, segs(best));

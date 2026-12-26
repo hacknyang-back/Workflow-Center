@@ -9,7 +9,17 @@ const HEAD = /^(#{1,6})\s+(\S.*)$/, FENCE = /^\s*(```+|~~~+)/;
 export const looksMd = (s) => /^#{1,6}[ \t]+\S/m.test(s);
 // 제목 끝에 붙인 # 을 뗀다. 'C#' 처럼 붙어 있는 것은 제목의 일부다
 const headText = (s) => { let e = s.trimEnd().length, k = e; while (k && s[k - 1] === '#') k--; return k < e && (!k || /\s/.test(s[k - 1])) ? s.slice(0, k).trimEnd() : s.slice(0, e); };
-const plain = (s) => s.replace(/!\[([^[\]]*)\]\([^)]{0,2000}\)/g, '$1').replace(/\[([^[\]]+)\]\([^)]{0,2000}\)/g, '$1').replace(/(\*\*|__|`)/g, '').replace(/<[^<>]+>/g, '').replace(/\\([\\`*_{}[\]()#+\-.!])/g, '$1').replace(/\s+/g, ' ').trim();
+// [글](주소) 와 ![글](주소) 를 찾아 바꾼다. 닫는 괄호의 자리를 기억해 두고 쓴다. 정규식은 여는 괄호마다 다시 찾아서, [a]( 만 가득한 문서에서 몇십 초가 걸렸다
+function swap(s, fn, max = 2000) {
+  let out = '', at = 0, open = -1, end = 0;
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === '[') { open = i; continue; } if (s[i] !== ']') continue; const from = open; open = -1; if (from < 0 || s[i + 1] !== '(') continue;
+    if (end >= 0 && end < i + 2) end = s.indexOf(')', i + 2); if (end < 0) break; if (end - i - 2 > max) continue;
+    const img = s[from - 1] === '!' && from > at, r = fn(s.slice(from + 1, i), s.slice(i + 2, end), img); if (r == null) continue; out += s.slice(at, img && fn.img ? from - 1 : from) + r; at = i = end + 1; i--;
+  } return at ? out + s.slice(at) : s;
+}
+const images = (s, fn) => swap(s, Object.assign((a, _, img) => (img ? fn(a) : null), { img: true })), links = (s, fn) => swap(s, (a, u) => (a ? fn(a, u) : null), 2501);
+const plain = (s) => links(images(s, (a) => a), (a, u) => (u.length > 2000 ? null : a)).replace(/(\*\*|__|`)/g, '').replace(/<[^<>]+>/g, '').replace(/\\([\\`*_{}[\]()#+\-.!])/g, '$1').replace(/\s+/g, ' ').trim();
 const key = (s) => plain(s).replace(/^\d+(\.\d+)*[.)]?\s*/, '').replace(/[\s?？.!:]/g, '').toLowerCase();
 
 export function mdToDoc(source, fallback = undefined) {
@@ -23,9 +33,9 @@ export function mdToDoc(source, fallback = undefined) {
     parts[parts.length - 1].body.push(l);
   }
   // 2) 맨 앞에 하나뿐인 가장 큰 제목은 문서 이름이다. 그다음으로 큰 제목이 칸이 된다
-  const doc = blankDoc(fallback), heads = parts.slice(1), min = Math.min(...heads.map((p) => p.level)), tops = heads.filter((p) => p.level === min); let intro = parts[0].body, rest = heads;
+  const doc = blankDoc(fallback), heads = parts.slice(1), least = (l) => l.reduce((a, p) => Math.min(a, p.level), Infinity), min = least(heads), tops = heads.filter((p) => p.level === min); let intro = parts[0].body, rest = heads;
   if (tops.length === 1 && heads[0] === tops[0] && heads.length > 1) { doc.title = tops[0].title || doc.title; intro = [...intro, ...tops[0].body]; rest = heads.slice(1); }
-  const level = Math.min(...rest.map((p) => p.level)), steps = []; for (const p of rest) { if (p.level === level) steps.push({ title: p.title, body: [...p.body] }); else steps[steps.length - 1].body.push('', '#'.repeat(Math.min(3, p.level - level + 1)) + ' ' + p.title, ...p.body); }
+  const level = least(rest), steps = []; for (const p of rest) { if (p.level === level) steps.push({ title: p.title, body: [...p.body] }); else { const b = steps[steps.length - 1].body; b.push('', '#'.repeat(Math.min(3, p.level - level + 1)) + ' ' + p.title); for (const l of p.body) b.push(l); } }
   const lead = intro.join('\n').trim(), first = plain(lead.split(/\n\s*\n/)[0] || ''); if (first && !/^([-*|>]|```)/.test(lead)) doc.summary = first.slice(0, 600);
   if (lead && plain(lead) !== doc.summary) steps.unshift({ title: '', intro: true, body: intro });
   // 3) 칸마다 내용을 나눠 담는다
@@ -51,9 +61,9 @@ function blocksOf(lines, lost) {
     const f = FENCE.exec(raw); if (f) { flushTasks(); if (!fence) { fence = f[1]; text.push('```'); } else if (f[1][0] === fence[0]) { fence = null; text.push('```'); } else text.push(raw); continue; } if (fence) { text.push(raw); continue; }
     let l = dropNotes(raw), m;
     if ((m = /^\s*[-*+]\s+\[[ xX]\]\s+(.+)$/.exec(l))) { flushText(); tasks.push(parseTask(plain(m[1]).slice(0, 240))); continue; } if (l.trim()) flushTasks();
-    l = l.replace(/!\[([^[\]]*)\]\([^)]{0,2000}\)/g, (_, a) => { lost.image++; return a ? `(${a})` : ''; });
+    l = images(l, (a) => { lost.image++; return a ? `(${a})` : ''; });
     if ((m = /^\s*(?:[-*+]\s+)?\[([^[\]]+)\]\((https?:[^)\s]+)(?:\s[^)]*)?\)\s*$/.exec(l)) || (m = /^\s*<?()(https?:\/\/[^\s>]+)>?\s*$/.exec(l))) { const url = webUrl(m[2]); if (url) { flushText(); out.push({ id: uid('b'), type: 'link', title: plain(m[1]).slice(0, 80), url }); continue; } }
-    l = l.replace(/\[([^[\]]+)\]\(([^)\s]{1,2000})(?:\s[^)]{0,500})?\)/g, (_, a, u) => (/^https?:/.test(u) && u !== a ? `${a} ( ${u} )` : a));
+    l = links(l, (a, all) => { const u = /^\S{1,2000}/.exec(all)?.[0]; return !u || (all.length > u.length && (!/\s/.test(all[u.length]) || all.length - u.length > 501)) ? null : /^https?:/.test(u) && u !== a ? `${a} ( ${u} )` : a; });
     if (/^[\s:|-]+$/.test(l) && l.includes('|') && l.includes('-')) { lost.table++; continue; } if (/^\s*\|.*\|\s*$/.test(l)) l = '- ' + l.trim().slice(1, -1).split('|').map((x) => x.trim()).filter(Boolean).join(' / ');
     if (/<\/?[a-z][^<>]*>/i.test(l.replace(/`[^`]*`/g, ''))) { lost.html++; l = l.split(/(`[^`]*`)/).map((x, i) => (i % 2 ? x : x.replace(/<\/?[a-z][^<>]*>/gi, ''))).join(''); }
     text.push(l.replace(/^(\s*)\+\s/, '$1- ').replace(/^\s*>\s?/, '').replace(/__([^_\n]+)__/g, '**$1**').replace(/^\s*(?:[-*_]\s*){3,}$/, ''));

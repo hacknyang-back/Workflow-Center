@@ -23,7 +23,7 @@ jobs:
         env: { TOKEN: '${{ github.token }}' }
         run: |
           git init -q . && git remote add origin "https://github.com/$GITHUB_REPOSITORY"
-          git -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)" fetch -q --depth 1 origin "$GITHUB_REF"
+          git -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)" fetch -q --depth 1 origin "$GITHUB_SHA"
           git checkout -q FETCH_HEAD
       - run: npm ci --ignore-scripts && npm run build && npm install --no-save --ignore-scripts "playwright@$PLAYWRIGHT" && npx playwright install --with-deps "$BROWSER"
       # '저장하다 꺼지기'는 브라우저를 직접 띄우는데, 러너의 Ubuntu 는 그런 브라우저의 모래 상자를 막는다. 이 러너에서만 풀어 준다
