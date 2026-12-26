@@ -67,7 +67,15 @@ SectionEnd
 
 ; 만든 흐름(%LocalAppData%\HackNyang\hnflow)는 지우지 않는다. 다시 설치하면 그대로 나온다.
 Section "Uninstall"
+  ; 켜져 있으면 지울 수 없다. 프로그램만 남고 지우는 길이 사라지지 않게, 다른 것을 지우기 앞에 멈춘다
+  again:
+  ClearErrors
   Delete "$INSTDIR\${NAME}.exe"
+  IfErrors 0 ready
+  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "${TITLE}가 켜져 있습니다. 창을 닫고 다시 시도해 주세요." /SD IDCANCEL IDRETRY again
+  SetErrorLevel 2
+  Abort
+  ready:
   Delete "$INSTDIR\THIRD-PARTY.txt"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
