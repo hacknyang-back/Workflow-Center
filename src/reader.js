@@ -3,7 +3,7 @@ import { h, put, btn, iconBtn, icon, confirmBox, dayInput } from './dom.js';
 import { Board, zoomBar, calm } from './board.js';
 import { showBlock } from './blocks.js';
 import { foldView, foldMap } from './fold.js';
-import { outs, ins, firstNode, activeNodes, tasksOf, blankRun, isUsed, partOf, progress, kindName, isVideo, dayKey, shortDay } from './model.js';
+import { outs, ins, firstNode, activeNodes, tasksOf, blankRun, partOf, progress, kindName, isVideo, dayKey, shortDay } from './model.js';
 import { t } from './i18n.js';
 import { hasDue } from './sendbox.js';
 import { look, SIZES } from './look.js';
@@ -42,7 +42,7 @@ export class Reader {
 
   // ── 기록 ──
   // fn 은 지금 보는 흐름의 기록(하위 흐름이면 그 흐름의 것)을 고친다. 저장할 때 저장된 기록에도 똑같이 한 번 더 한다.
-  change(fn, { quiet = false, whole = false } = {}) { const id = this.doc.id, top = this.top.id, all = whole ? fn : (r) => fn(partOf(r, id, top)); all(this.run); if (!this.runs.includes(this.run)) this.runs.unshift(this.run); this.keeper?.change(this.run, all, this.runs); if (!quiet) this.refresh(); }
+  change(fn, { quiet = false, whole = false } = {}) { this.touched = true; const id = this.doc.id, top = this.top.id, all = whole ? fn : (r) => fn(partOf(r, id, top)); all(this.run); if (!this.runs.includes(this.run)) this.runs.unshift(this.run); this.keeper?.change(this.run, all, this.runs); if (!quiet) this.refresh(); }
   badge(n) { const l = tasksOf(n).filter((x) => x.text.trim()), k = l.filter((x) => this.part.done[x.id]).length; return { n: k, of: l.length, done: l.length > 0 && k === l.length }; }
   isDone(n) { const b = this.badge(n); return b.of ? b.done : !!this.part.seen[n.id]; }
   refresh() { // 체크할 때: 읽던 자리를 잃지 않게 오른쪽은 다시 그리지 않는다
@@ -51,7 +51,7 @@ export class Reader {
     this.marks(); this.drawToc(); this.drawBar(); this.board.setNotes(this.notes());
   }
   // 다른 창에서 바뀐 기록을 받아들인다
-  sync(runs) { const mine = runs.find((r) => r.id === this.run.id) || (!this.multi && !isUsed(this.run) && runs[0]); /* 받은 파일을 두 탭에서 열었고 여기서는 아직 한 일이 없으면, 다른 탭의 기록을 함께 쓴다 */ if (!mine) return; this.runs = runs; this.run = mine; this.board.kept = null; this.drawBoard(); if (this.pane.contains(document.activeElement) && document.activeElement.matches('textarea')) { this.marks(); this.drawToc(); } else this.render(); }
+  sync(runs) { const mine = runs.find((r) => r.id === this.run.id) || (!this.multi && !this.touched && runs[0]); /* 받은 파일을 두 탭에서 열었고 여기서는 아직 한 일이 없으면, 다른 탭의 기록을 함께 쓴다 */ if (!mine) return; this.runs = runs; this.run = mine; this.board.kept = null; this.drawBoard(); if (this.pane.contains(document.activeElement) && document.activeElement.matches('textarea')) { this.marks(); this.drawToc(); } else this.render(); }
   marks() {
     const act = new Set(activeNodes(this.doc, this.part.picks).map((n) => n.id)), { seen, picks } = this.part, ink = new Set(), offEdges = new Set();
     for (const e of this.doc.edges) { const p = picks[e.from]; if (seen[e.from] && seen[e.to] && (!p || p === e.id) && (p || this.by.get(e.from).kind !== 'branch')) ink.add(e.id); if (p && p !== e.id && outs(this.doc, e.from).some((x) => x.id === p)) offEdges.add(e.id); }
@@ -156,5 +156,5 @@ export class Reader {
   }
   pickRun(r) { this.run = r; this.runs = [r, ...this.runs.filter((x) => x !== r)]; if (this.path.length) { this.path = []; this.use(this.top); } this.keeper?.change(r, () => {}, this.runs); this.leave(); this.board.kept = null; this.drawBoard(); this.marks(); }
   addRun() { const r = blankRun(); r.start = dayKey(new Date()); this.pickRun(r); this.toc.querySelector('#run-name').focus(); }
-  async reset() { if (!(await confirmBox(t('reset.title'), t('reset.text'), t('reset.yes'), true))) return; const gone = this.run, rest = this.runs.filter((x) => x !== gone); this.runs = rest; this.keeper?.drop(gone, rest); this.pickRun(rest[0] || blankRun()); }
+  async reset() { if (!(await confirmBox(t('reset.title'), t('reset.text'), t('reset.yes'), true))) return; const gone = this.run, rest = this.multi ? this.runs.filter((x) => x !== gone) : []; /* 받은 파일에는 기록을 고르는 곳이 없다. 남은 것이 있으면 지운 줄 모르게 다시 나온다 */ this.runs = rest; this.keeper?.drop(gone, rest); this.pickRun(rest[0] || blankRun()); }
 }

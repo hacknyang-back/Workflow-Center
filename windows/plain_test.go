@@ -182,6 +182,17 @@ func TestSaveText(t *testing.T) {
 	if b, _ := os.ReadFile(p); err == nil || string(b) != "옛것" {
 		t.Errorf("저장이 실패했는데 옛 파일이 바뀌었다: %q %v", b, err)
 	}
+	// 이름도 바꿀 수 없고 덮어쓸 수도 없으면(여기서는 폴더로 흉내 낸다), 다 적은 것을 버리지 않고 어디 있는지 알린다
+	d := filepath.Join(t.TempDir(), "막힌 곳")
+	_ = os.MkdirAll(filepath.Join(d, "x"), 0o700)
+	err = saveText(d, "하나뿐인 것")
+	left, _ := filepath.Glob(filepath.Join(filepath.Dir(d), "HackNyang-*.tmp"))
+	if err == nil || len(left) != 1 || !strings.Contains(err.Error(), filepath.Base(left[0])) {
+		t.Fatal("다 적은 것을 잃었다", err, left)
+	}
+	if b, _ := os.ReadFile(left[0]); string(b) != "하나뿐인 것" {
+		t.Errorf("%q", b)
+	}
 	if err := saveText(p, "새것"); err != nil {
 		t.Error(err)
 	}

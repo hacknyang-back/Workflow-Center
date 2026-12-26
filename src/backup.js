@@ -38,7 +38,7 @@ async function run(force, both = false) {
   if (!b.docs && (!b.runs || now?.docs)) return 'empty'; // 흐름이 모두 사라졌다. 저장소가 잘못된 것일 수 있어 지난 백업을 그대로 둔다
   if (!same) await store.addSafe({ at: b.made, docs: b.docs, runs: b.runs, sum: b.sum, files: b.files, gz: await squeeze(b.text), size: b.text.length }, KEEP, both || (now && b.docs < now.docs)); // 흐름이 줄었으면 지운 것이 든 오늘 백업을 밀어내지 않는다
   // 바깥 백업이 안쪽 것보다 옛것이면 지난번에 실패한 것이다. 달라진 것이 없어도 다시 한다
-  if (self.hnBackup && (!same || force || (await outside()).every((o) => o.at < now.at))) { const why = await self.hnBackup((await makeBackup({ files: true })).text); if (why) throw new Error(why); }
+  if (self.hnBackup && (!same || force || (await outside()).every((o) => o.at < now.at))) { const why = await self.hnBackup((await makeBackup({ files: true })).text); if (why) throw Object.assign(new Error(why), { inner: same ? 'same' : 'made' }); } // inner: 프로그램 안에는 백업이 있다
   return same ? 'same' : 'made';
 }
 const outside = async () => { try { return (await self.hnBackups?.()) || []; } catch { return []; } };

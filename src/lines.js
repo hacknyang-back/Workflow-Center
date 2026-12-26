@@ -43,8 +43,9 @@ class Drawn {
   add(e, list) { for (const sg of list) { const [v, k] = this.key(sg), at = k * 2 + v, l = this.map.get(at); if (l) l.push([e, sg]); else this.map.set(at, [[e, sg]]); } }
   each(sg, fn) { const [v, k] = this.key(sg); for (let i = k - 1; i <= k + 1; i++) for (const [e, x] of this.map.get(i * 2 + v) || []) fn(e, x); }
 }
-// 칸을 아무리 겹쳐 놓은 파일이라도 견주는 일이 이만큼을 넘으면 남은 선은 곧게 긋는다. 보통의 큰 흐름(칸 1,000개)은 여기에 닿지 않는다
-const WORK = 2e7;
+// 칸을 아무리 겹쳐 놓은 파일이라도 견주는 일이 이만큼을 넘으면 남은 선은 곧게 긋는다.
+// 칸 1,000개를 한 줄이나 두 줄로 놓은 흐름이 2,000만에서 6,400만쯤이고, 일부러 겹친 것은 3억이 넘는다
+const WORK = 8e7;
 // only 를 주면 그 선만 다시 긋고 나머지는 prev 를 그대로 쓴다(끌고 있을 때)
 export function routeAll(doc, sizes, { only = null, prev = null } = {}) {
   const rects = new Map(doc.nodes.map((n) => [n.id, rectOf(n, sizes.get(n.id))])), all = [...rects], out = new Map(), nOut = {}, nIn = {}, kind = new Map(doc.nodes.map((n) => [n.id, n.kind]));

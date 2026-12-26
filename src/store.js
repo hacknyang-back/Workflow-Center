@@ -69,20 +69,23 @@ async function fromOld(got) {
   // 예제에 남긴 진행 기록
   if (kind === 'disk' && !ls.getItem(P + 'moved')) { for (const key of lsKeys('runs.ex-')) { const id = key.slice(5), runs = readLs(key); await tx(['runs'], 'readwrite', async (s) => { const have = (await s('runs').get(id))?.runs || []; if (Array.isArray(runs)) await s('runs').put({ id, runs: [...have, ...runs.filter((r) => !have.some((h) => h.id === r.id))] }); }); } try { ls.setItem(P + 'moved', '1'); } catch { /* 다음에 다시 옮긴다. 같은 기록은 두 번 들어가지 않는다 */ } }
 }
-// 창이 갑자기 닫혔을 때 적어 둔 마지막 모습을 되살린다
-async function replay(got) {
-  for (const key of lsKeys('hot.')) { const r = await revive(key.slice(4)).catch(() => null); if (r?.saved) got.saved = r.saved; }
+// ── 저장하지 못한 사본(hot) ──
+// 저장소에 적지 못한 마지막 모습이다. 고치는 화면마다 자리(key)가 따로 있어, 다른 창이 저장해도 지워지지 않는다.
+// apart: 다른 창과 겹쳐 사람에게 묻고 있는 것. 켤 때만 되살린다
+export function keepHot(doc, rev, { key = doc.id, apart = false } = {}) { try { ls?.setItem(P + 'hot.' + key, JSON.stringify({ rev, doc, apart })); } catch { /* 자리가 없으면 그만둔다 */ } }
+export function dropHot(key) { try { ls?.removeItem(P + 'hot.' + key); } catch { /* 없음 */ } }
+const hots = (id) => lsKeys('hot.').map((k) => [k.slice(4), readLs(k)]).filter(([, h]) => !id || h?.doc?.id === id);
+async function replay(got) { for (const [key, h] of hots()) { const r = await rescue(key, h).catch(() => null); if (r?.saved) got.saved = r.saved; } }
+// 되살려 저장했으면 { saved: 이름 }, 아직 저장하지 못했으면 { late: 문서, rev, key }
+export async function revive(id) { let out = null; for (const [key, h] of hots(id)) if (!h.apart) { const r = await rescue(key, h); if (r && !out?.late) out = r; } return out; }
+const same = (a, b) => JSON.stringify({ ...a, edited: '' }) === JSON.stringify({ ...b, edited: '' });
+// 하나뿐인 사본이라, 저장소에 적힌 것을 본 뒤에만 지운다
+async function rescue(key, h) {
+  if (kind !== 'disk') return null; let doc; try { doc = normalize(h.doc); } catch { dropHot(key); return null; }
+  const now = await loadDoc(doc.id), late = { late: structuredClone(doc), rev: h.rev, key }; if ((now.doc && same(now.doc, doc)) || (now.missing && h.rev && !h.apart)) { dropHot(key); return null; } // 이미 적혔거나, 다른 창에서 지운 흐름
+  const mine = now.doc && now.rev === h.rev && !h.apart; if (now.bad || (now.doc && !mine)) { doc.id = uid('d'); doc.title = (doc.title.slice(0, 66) + ' (' + new Date(doc.edited).toLocaleTimeString() + ')'); }
+  const r = await saveDoc(doc, mine ? now.rev : 0).catch(() => null); if (!r?.ok) return late; dropHot(key); return { saved: doc.title };
 }
-// 되살려 저장했으면 { saved: 이름 }, 아직 저장하지 못했으면 { late: 문서, rev }. 하나뿐인 사본이라, 저장소에 적힌 것을 본 뒤에만 지운다
-export async function revive(id) {
-  if (!ls || kind !== 'disk') return null; const h = readLs('hot.' + id); let doc; try { doc = normalize(h.doc); } catch { dropHot(id); return null; }
-  const now = await loadDoc(doc.id), late = { late: structuredClone(doc), rev: h.rev }; if ((now.doc && !h.apart && now.doc.edited >= doc.edited) || (now.missing && h.rev)) { dropHot(id); return null; } // 이미 적혔거나, 다른 창에서 지운 흐름
-  if (now.bad || (now.doc && now.rev !== h.rev)) { doc.id = uid('d'); doc.title = (doc.title.slice(0, 66) + ' (' + new Date(doc.edited).toLocaleTimeString() + ')'); }
-  const r = await saveDoc(doc, now.doc && now.rev === h.rev ? now.rev : 0).catch(() => null); if (!r?.ok) return late; dropHot(id); return { saved: doc.title };
-}
-// apart: 다른 창과 겹쳐서 저장소에 적히지 않은 것. 저장소의 것이 더 새것이어도 이미 적힌 것이 아니다
-export function keepHot(doc, rev, apart = false) { try { ls?.setItem(P + 'hot.' + doc.id, JSON.stringify({ rev, doc, apart })); } catch { /* 자리가 없으면 그만둔다 */ } }
-export function dropHot(id) { try { ls?.removeItem(P + 'hot.' + id); } catch { /* 없음 */ } }
 
 // ── 흐름 ──
 export const listHeads = () => [...heads.values()].sort((a, b) => (b.edited || '').localeCompare(a.edited || ''));
@@ -107,7 +110,7 @@ export async function saveDoc(doc, rev = 0, { force = false } = {}) {
   if (r.ok) { heads.set(doc.id, r.head); tell('doc', doc.id); } return r;
 }
 // 지운 것을 돌려준다. 그대로 putBack 에 넘기면 진행 기록과 판까지 되살아난다
-export async function deleteDoc(id) { const box = await tx(['docs', 'heads', 'runs', 'olds'], 'readwrite', async (s) => { const box = { id, doc: await s('docs').get(id), head: await s('heads').get(id), runs: await s('runs').get(id), olds: await s('olds').of(id) }; await s('docs').del(id); await s('heads').del(id); await s('runs').del(id); for (const o of await s('olds').of(id)) await s('olds').del(o.no); return box; }); heads.delete(id); dropHot(id); tell('doc', id); return box; }
+export async function deleteDoc(id) { const box = await tx(['docs', 'heads', 'runs', 'olds'], 'readwrite', async (s) => { const box = { id, doc: await s('docs').get(id), head: await s('heads').get(id), runs: await s('runs').get(id), olds: await s('olds').of(id) }; await s('docs').del(id); await s('heads').del(id); await s('runs').del(id); for (const o of await s('olds').of(id)) await s('olds').del(o.no); return box; }); heads.delete(id); for (const [key, h] of hots(id)) if (!h.apart) dropHot(key); tell('doc', id); return box; }
 export async function putBack(b) { await tx(['docs', 'heads', 'runs', 'olds'], 'readwrite', async (s) => { if (b.doc) await s('docs').put(b.doc); if (b.head) await s('heads').put(b.head); if (b.runs) await s('runs').put(b.runs); for (const o of b.olds) await s('olds').put(o); }); if (b.head) heads.set(b.id, b.head); tell('doc', b.id); }
 async function makeRoom() {
   const list = (await tx(['olds'], 'readonly', (s) => s('olds').all())).filter((o) => o.why === 'auto').sort((a, b) => a.at.localeCompare(b.at)), safes = await tx(['safes'], 'readonly', (s) => s('safes').keys());
@@ -172,7 +175,7 @@ export async function addSafe(rec, keep = 7, both = false) {
     for (const x of both ? mine.slice(1, Math.max(1, mine.length - 4)) : mine) await s('safes').del(x.no); for (const x of rest) if (old.has(day(x))) await s('safes').del(x.no);
   });
 }
-export async function startOver() { try { db?.close(); } catch { /* 닫혀 있음 */ } await wrap(indexedDB.deleteDatabase(DB)); broken = false; return openStore(); }
+export async function startOver() { try { db?.close(); } catch { /* 닫혀 있음 */ } await wrap(indexedDB.deleteDatabase(DB)); for (const [key, h] of hots()) if (h?.doc) keepHot(h.doc, 0, { key, apart: h.apart }); /* 저장소가 비었으니, 다른 창에서 지운 것으로 여기지 않게 한다 */ broken = false; return openStore(); }
 
 // ── 다른 창에 알리기 ──
 const me = uid('w');

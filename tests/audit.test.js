@@ -32,7 +32,9 @@ test('갈림길이 1,000개여도 진행을 곧바로 센다', () => {
 test('겹쳐 놓은 칸이 많아도 선을 곧바로 긋고, 큰 흐름의 선은 그대로다', () => {
   const at = (x, y) => Array.from({ length: 1000 }, (_, i) => ({ id: 'n' + i, title: 'q' + i, x: x(i), y: y(i) })), edges = Array.from({ length: 2000 }, (_, i) => ({ id: 'e' + i, from: 'n' + (i % 1000), to: 'n' + ((i * 7 + 1 + Math.floor(i / 1000)) % 1000) }));
   const go = (nodes) => { const d = doc({ nodes, edges }); return [d, routeAll(d, new Map(d.nodes.map((n) => [n.id, sizeOf(n)])))]; };
-  const [d, r] = quick('겹친 칸', 1500, () => go(at((i) => i % 40, (i) => i % 30))); assert.equal(r.size, d.edges.length); assert.ok([...r.values()].every((p) => p.length >= 2));
+  const [d, r] = quick('겹친 칸', 9000, () => go(at((i) => i % 40, (i) => i % 30))); assert.equal(r.size, d.edges.length); assert.ok([...r.values()].every((p) => p.length >= 2));
+  // 사람이 그린 큰 흐름은 한도에 닿지 않는다. 닿으면 남은 선이 칸을 가로질러 곧게 그어진다
+  for (const [x, y] of [[() => 0, (i) => i * 160], [(i) => (i % 2) * 320, (i) => (i >> 1) * 160]]) { const big = doc({ nodes: at(x, y), edges: Array.from({ length: 1165 }, (_, i) => (i < 999 ? { id: 'e' + i, from: 'n' + i, to: 'n' + (i + 1) } : { id: 'e' + i, from: 'n' + ((i - 999) * 6 + 3), to: 'n' + ((i - 999) * 6 + 6) })) }), l = [...routeAll(big, new Map(big.nodes.map((n) => [n.id, sizeOf(n)]))).values()]; assert.equal(l.filter((p) => p.length === 2 && p[0][0] !== p[1][0] && p[0][1] !== p[1][1]).length, 0); }
 });
 test('3MB 까지 받는 마크다운: 같은 글자만 가득해도 멈추지 않고, 제목이 아주 많아도 넘치지 않는다', () => {
   for (const c of ['[a](', '![a](', '[', '](']) for (const head of ['# 제목\n', '# ']) quick('md ' + JSON.stringify(head + c), 4000, () => mdToDoc(head + c.repeat(3e6 / c.length)));

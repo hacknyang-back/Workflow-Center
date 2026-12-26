@@ -39,19 +39,20 @@ const plain = (d) => JSON.stringify({ ...toPlain(d), edited: '' });
 // 백업이 하나도 없으면 처음 저장한 뒤에 바로 만든다. 다시 켤 때까지 기다리면 첫날 잃은 것을 되살릴 수 없다
 let backed = false; const firstBackup = async () => { if (backed) return; backed = true; if (!(await store.listSafes()).length) await quietly(true); };
 // 저절로 하는 백업이 실패하면 한 번은 알린다. 조용히 넘기면 백업이 있는 줄 안다
-let told = false; const quietly = (force) => autoBackup(force).catch(() => { if (!told) { told = true; toast(t('bak.did.fail')); } });
+let told = false; const quietly = (force) => autoBackup(force).catch((e) => { if (!told) { told = true; toast(t('bak.did.' + (e.inner ? 'out' : 'fail'))); } });
 // 고치는 흐름 하나를 차례대로 저장한다. 그 사이 다른 창이 고쳤으면 덮어쓰지 않고 알린다.
 class Saver {
-  constructor(doc, rev, say, onClash) { Object.assign(this, { doc, rev, say, onClash }); this.busy = null; this.again = this.failed = false; this.last = structuredClone(doc); this.keptAt = 0; }
+  constructor(doc, rev, say, onClash) { Object.assign(this, { doc, rev, say, onClash }); this.busy = null; this.again = this.failed = false; this.last = structuredClone(doc); this.keptAt = 0; this.key = doc.id + '.' + uid('h'); }
   // 고치기 시작할 때와 그 뒤로 10분마다, 고치기 전의 모습을 판으로 남긴다. 남기지 못해도 저장은 계속한다
   async keep() { if (Date.now() - this.keptAt < 6e5 || !this.last.nodes.length) return; this.keptAt = Date.now(); await store.addOld(this.last, 'auto').catch(() => {}); }
-  save() { if (this.stop) return; this.again = true; this.say('saving'); return (this.busy ||= this.loop().finally(() => { this.busy = null; })); }
+  save() { if (this.stop) return store.keepHot(this.doc, this.rev, { key: this.key, apart: true }); this.again = true; this.say('saving'); return (this.busy ||= this.loop().finally(() => { this.busy = null; })); }
   // 다 저장됐으면 true. 앞서 실패했으면 한 번 더 해 본다
   async settle() { if (this.failed && !this.busy) this.save(); await this.busy; return !this.failed && !this.stop; }
   async loop() {
     while (this.again && !this.stop) {
       this.again = false; const snap = structuredClone(this.doc); await this.keep();
-      try { const r = await store.saveDoc(snap, this.rev); if (r.clash) { this.stop = true; if (r.gone) this.rev = 0; this.say('clash'); return this.onClash(r); } this.rev = r.rev; this.last = snap; this.failed = false; if (!this.again) { store.dropHot(this.doc.id); this.say('saved'); firstBackup(); } } catch { this.failed = true; store.keepHot(snap, this.rev); this.say('failed'); return app.full(); }
+      try { const r = await store.saveDoc(snap, this.rev); if (r.clash) { this.stop = true; this.failed = false; store.keepHot(this.doc, this.rev, { key: this.key, apart: true }); this.say('clash'); return this.onClash(r); } // 묻는 동안 창이 닫혀도 남게, 묻기 앞에 적어 둔다
+        this.rev = r.rev; this.last = snap; this.failed = false; if (!this.again) { store.dropHot(this.key); this.say('saved'); firstBackup(); } } catch { this.failed = true; store.keepHot(snap, this.rev, { key: this.key }); this.say('failed'); return app.full(); }
     }
   }
 }
@@ -62,7 +63,7 @@ const app = {
   sample,
   async get(id) { return this.sample(id) || (await store.loadDoc(id)).doc || null; },
   // 지난번에 저장하지 못한 것이 있으면 먼저 되살린다. 아직도 저장할 수 없으면 그 내용을 그대로 연다
-  async fresh(id) { const r = await store.revive(id).catch(() => null), now = await store.loadDoc(id); return r?.late && now.doc && now.rev === r.rev ? { ...now, doc: r.late, late: true } : { ...now, saved: r?.saved }; },
+  async fresh(id) { const r = await store.revive(id).catch(() => null), now = await store.loadDoc(id); return r?.late && now.doc && now.rev === r.rev ? { ...now, doc: r.late, late: r.key } : { ...now, saved: r?.saved }; },
   subsOf(doc) { return gatherSubs(doc, (id) => this.get(id)); },
   hash(v) { if (location.hash !== v) { this.skip = true; location.hash = v; } },
   logo() { return h('button.logo', { type: 'button', onclick: () => this.home(), 'aria-label': t('home.go') }, mark(), h('span', null, h('b', null, BRAND.product), h('small', null, `HackNyang ${BRAND.code}`))); },
@@ -127,18 +128,18 @@ const app = {
     const got = await this.load(() => this.fresh(id)); if (!got) return; if (!got.doc) return this.lost(got);
     const { doc, rev } = got; this.hash('#edit-' + id); document.title = doc.title;
     const state = h('span.saved', { role: 'status' }), un = iconBtn('undo', t('ed.undo.tip'), { onclick: () => this.view.back() }), re = iconBtn('redo', t('ed.redo.tip'), { onclick: () => this.view.forth() });
-    const bar = this.bar(doc, 'edit', () => this.view.ids()[0] || null, [state, h('div.pairb', null, un, re)]), title = bar.querySelector('.dt'), saver = new Saver(doc, rev, (k) => { state.textContent = t('save.' + k); state.classList.toggle('bad', k === 'failed' || k === 'clash'); }, (r) => this.clash(doc, r));
+    const bar = this.bar(doc, 'edit', () => this.view.ids()[0] || null, [state, h('div.pairb', null, un, re)]), title = bar.querySelector('.dt'), saver = new Saver(doc, rev, (k) => { state.textContent = t('save.' + k); state.classList.toggle('bad', k === 'failed' || k === 'clash'); }, (r) => this.clash(doc, r, saver.key));
     const sync = () => { const v = this.view; title.textContent = document.title = doc.title; un.disabled = !v || !v.undo.length; re.disabled = !v || !v.redo.length; if (v?.dirty) state.textContent = t('save.saving'); };
-    this.show((el) => new Editor(el, doc, { at, folders: store.folderNames(), flows: () => store.listHeads(), onState: sync, save: () => saver.save(), settle: () => saver.settle(), openFlow: (x) => this.edit(x), newFlow: async (name) => { const d = blankDoc(name); return (await this.store(d)) ? d.id : null; } }), bar); this.saver = saver; sync(); if (got.late) { saver.failed = true; saver.say('failed'); } else if (got.saved) toast(t('hot.saved', { n: got.saved }));
+    this.show((el) => new Editor(el, doc, { at, folders: store.folderNames(), flows: () => store.listHeads(), onState: sync, save: () => saver.save(), settle: () => saver.settle(), openFlow: (x) => this.edit(x), newFlow: async (name) => { const d = blankDoc(name); return (await this.store(d)) ? d.id : null; } }), bar); this.saver = saver; sync(); if (got.late) { saver.key = got.late; saver.failed = true; saver.say('failed'); } else if (got.saved) toast(t('hot.saved', { n: got.saved }));
   },
   // 두 창에서 함께 고쳤을 때: 어느 쪽도 조용히 잃지 않게 묻는다
-  clash(doc, r) {
-    let done = false; const mine = structuredClone(doc), end = async (fn) => { done = true; d.close(); store.dropHot(doc.id); await fn(); };
-    const apart = async () => { const c = normalize({ ...mine, id: uid('d'), title: mine.title.slice(0, 66) + ' ' + t('clash.mine') }); if (await this.store(c)) { await this.edit(c.id); toast(t('clash.apart.done')); } };
+  clash(doc, r, key) {
+    let done = false; const mine = structuredClone(doc), end = async (fn) => { done = true; d.close(); await fn(); }, drop = () => store.dropHot(key); // 고른 대로 된 뒤에만 사본을 지운다. 저장하지 못하면 다음에 켤 때 되살린다
+    const apart = async () => { const c = normalize({ ...mine, id: uid('d'), title: mine.title.slice(0, 66) + ' ' + t('clash.mine') }); if (await this.store(c)) { drop(); await this.edit(c.id); toast(t('clash.apart.done')); } };
     const d = modal(t('clash.title'), [h('p', null, t(r.gone ? 'clash.gone' : 'clash.text', { n: mine.title })), h('p.dim', null, t('clash.tip'))], [
-      !r.gone && btn(t('clash.theirs'), { class: 'ghost', onclick: () => end(async () => { this.saver = null; await this.edit(doc.id); }) }),
-      btn(t(r.gone ? 'clash.back' : 'clash.over'), { onclick: () => end(async () => { const s = await store.saveDoc(mine, 0, { force: true }).catch(() => null); if (!s) return this.full(); await this.edit(doc.id); }) }),
-      btn(t('clash.apart'), { class: 'main', onclick: () => end(apart) })]); d.addEventListener('close', () => { if (!done) { store.dropHot(doc.id); apart(); } }); // 그냥 닫아도 잃지 않는다
+      !r.gone && btn(t('clash.theirs'), { class: 'ghost', onclick: () => end(async () => { drop(); this.saver = null; await this.edit(doc.id); }) }),
+      btn(t(r.gone ? 'clash.back' : 'clash.over'), { onclick: () => end(async () => { const s = await store.saveDoc(mine, 0, { force: true }).catch(() => null); if (!s) return this.full(); drop(); await this.edit(doc.id); }) }),
+      btn(t('clash.apart'), { class: 'main', onclick: () => end(apart) })]); d.addEventListener('close', () => { if (!done) apart(); }); // 그냥 닫아도 잃지 않는다
   },
   full() { toast(t('save.full')); },
   // 저장소가 열리지 않을 때: 새로 만들고, 바깥 폴더의 백업에서 되살리게 한다
@@ -188,7 +189,7 @@ const app = {
     await this.home(); toast(t(fail ? 'bak.part' : 'bak.done', { n, r: runs, f: fail }));
   },
   // 되돌릴 수 없는 일을 하기 앞에 백업을 남긴다. 남기지 못했으면 그렇다고 말하고 다시 묻는다
-  async keepFirst(title, text, yes, vals) { const r = await keepNow().catch(() => 'fail'); return r === 'made' || r === 'same' || confirmBox(t(title), t(text, vals), t(yes), true); },
+  async keepFirst(title, text, yes, vals) { const r = await keepNow().catch((e) => e.inner || 'fail'); return r === 'made' || r === 'same' || confirmBox(t(title), t(text, vals), t(yes), true); },
   // 백업의 진행 기록이 지금 것을 바꾸는 수
   async runsLost(got) { let n = 0; for (const [id, l] of got.runs) n += await store.runsLost(id, l); return n; },
   async fromMd(text, name) {
@@ -234,7 +235,7 @@ const app = {
 addEventListener('hashchange', () => { if (app.skip) { app.skip = false; return; } app.route(); });
 const flush = () => app.view?.flush?.();
 // 창이 닫힐 때는 저장소에 다 적지 못할 수 있어, 바로 적히는 곳에 마지막 모습을 남긴다
-const leave = () => { flush(); const s = app.saver; if (s && (s.busy || s.failed || s.stop)) store.keepHot(s.doc, s.rev, s.stop); };
+const leave = () => { flush(); const s = app.saver; if (s && !s.stop && (s.busy || s.failed)) store.keepHot(s.doc, s.rev, { key: s.key }); };
 addEventListener('pagehide', leave); document.addEventListener('visibilitychange', () => { if (document.hidden) leave(); });
 // 창을 닫으러 갈 때도 방금 친 글자까지 저장되게 한다
 addEventListener('blur', flush); document.documentElement.addEventListener('mouseleave', flush);

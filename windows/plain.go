@@ -74,13 +74,18 @@ func saveText(path, text string) error {
 	if err != nil { // 파일을 새로 만들 수 없는 폴더라도 있던 파일에는 적을 수 있다
 		return os.WriteFile(path, []byte(text), 0o644)
 	}
-	defer os.Remove(f.Name()) // 이름을 바꾼 뒤에는 지울 것이 없다
-	if err := finish(f, text); err != nil {
+	if err = finish(f, text); err != nil {
+		_ = os.Remove(f.Name())
 		return err
 	}
-	if os.Rename(f.Name(), path) != nil { // 이름은 바꿀 수 없어도 적을 수는 있는 자리(다른 프로그램이 열어 둔 파일)
-		return os.WriteFile(path, []byte(text), 0o644)
+	if os.Rename(f.Name(), path) == nil {
+		return nil
 	}
+	// 이름은 바꿀 수 없어도 적을 수는 있는 자리(다른 프로그램이 열어 둔 파일). 이것도 안 되면 다 적어 둔 것을 지우지 않고 알린다
+	if err = os.WriteFile(path, []byte(text), 0o644); err != nil {
+		return fmt.Errorf("%w (다 적은 내용은 같은 폴더의 %s 에 있습니다)", err, filepath.Base(f.Name()))
+	}
+	_ = os.Remove(f.Name())
 	return nil
 }
 
