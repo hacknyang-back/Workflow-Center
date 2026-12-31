@@ -3,7 +3,7 @@ import { h, put, btn, iconBtn, icon, confirmBox, dayInput } from './dom.js';
 import { Board, zoomBar, calm } from './board.js';
 import { showBlock } from './blocks.js';
 import { foldView, foldMap } from './fold.js';
-import { outs, ins, firstNode, activeNodes, tasksOf, blankRun, partOf, progress, kindName, isVideo, dayKey, shortDay } from './model.js';
+import { walk, needsRetry, outs, ins, firstNode, activeNodes, tasksOf, blankRun, partOf, progress, kindName, isVideo, dayKey, shortDay } from './model.js';
 import { t } from './i18n.js';
 import { hasDue } from './sendbox.js';
 import { look, SIZES } from './look.js';
@@ -21,7 +21,11 @@ export class Reader {
     this.foldAll = h('button.ibtn', { type: 'button', onclick: () => this.setFolds(!this.folded.size) }); this.stage.append(this.tocBtn, zoomBar(this.board, this.foldAll)); this.board.topGap = () => (this.tocBtn.offsetHeight ? this.tocBtn.offsetHeight + 4 : 0); // 좁은 화면에서 차례 단추가 첫 칸을 가리지 않게
     this.use(doc); this.board.fit(); this.render();
     this.onKey = (e) => { if (e.target.closest?.('input,textarea,select,dialog') || document.querySelector('dialog[open],.present,.guide-box') || e.ctrlKey || e.metaKey || e.altKey) return; if (e.key === 'ArrowRight' || e.key === 'PageDown') { e.preventDefault(); this.next(); } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); this.back(); } else if (e.key === 'Escape') { if (this.el.classList.contains('toc-on') && this.tocBtn.offsetHeight) return this.openToc(false); this.stop(); if (this.cur) this.leave(); else if (this.path.length) this.exit(); } };
-    document.addEventListener('keydown', this.onKey); if (at && this.by.has(at)) this.go(at);
+    document.addEventListener('keydown', this.onKey);
+    if (at && typeof at === 'object') {
+      const dest = walk(doc, this.run, subs).find((s) => s.doc.id === at.doc && s.node.id === at.node);
+      if (dest) this.jump(dest, false);
+    } else if (at && this.by.has(at)) this.go(at);
   }
   // 이름을 치고 바로 창을 닫아도 남게 한다
   flush() { clearTimeout(this.later); if (this.typed == null) return; const v = this.typed; this.typed = null; this.change((r) => { r.name = v; }, { quiet: true, whole: true }); }
@@ -44,7 +48,7 @@ export class Reader {
   // fn 은 지금 보는 흐름의 기록(하위 흐름이면 그 흐름의 것)을 고친다. 저장할 때 저장된 기록에도 똑같이 한 번 더 한다.
   change(fn, { quiet = false, whole = false } = {}) { this.touched = true; const id = this.doc.id, top = this.top.id, all = whole ? fn : (r) => fn(partOf(r, id, top)); all(this.run); if (!this.runs.includes(this.run)) this.runs.unshift(this.run); this.keeper?.change(this.run, all, this.runs); if (!quiet) this.refresh(); }
   badge(n) { const l = tasksOf(n).filter((x) => x.text.trim()), k = l.filter((x) => this.part.done[x.id]).length; return { n: k, of: l.length, done: l.length > 0 && k === l.length }; }
-  isDone(n) { const b = this.badge(n); return b.of ? b.done : !!this.part.seen[n.id]; }
+  isDone(n) { if (this.part.stuck?.[n.id] || needsRetry(n, this.part)) return false; const b = this.badge(n); return b.of ? b.done : !!this.part.seen[n.id]; }
   refresh() { // 체크할 때: 읽던 자리를 잃지 않게 오른쪽은 다시 그리지 않는다
     for (const el of this.pane.querySelectorAll('.tasks li')) el.classList.toggle('done', el.querySelector('input').checked);
     const n = this.by.get(this.cur), old = n && this.board.els.get(n.id)?.querySelector('.ft'), f = n?.blocks.length && this.board.foot(n); if (old && f) old.replaceWith(f);
@@ -62,19 +66,29 @@ export class Reader {
   notes() {
     const m = new Map(), put1 = (id, cls, text) => { const k = this.shown(id); if (!m.has(k)) m.set(k, { cls, text }); };
     for (const id of Object.keys(this.part.stuck || {})) put1(id, 'is-stuck', t('stuck.tag'));
+    for (const n of this.doc.nodes) if (needsRetry(n, this.part)) put1(n.id, 'is-stuck', t('quiz.review'));
     if (this.changes) for (const c of this.changes.list) if (c.doc === this.doc.id && c.node && this.by.has(c.node)) put1(c.node, c.kind === 'new' ? 'is-new' : 'is-changed', t(c.kind === 'new' ? 'diff.new' : 'diff.changed'));
     return m;
   }
 
   // ── 옮겨 가기 ──
+  // 관리판이나 이어서 열 때 같은 번호의 칸이 다른 흐름에도 있을 수 있다.
+  jump({ doc, node, path }, record = true) {
+    this.path = path.map((n) => ({ doc: [...this.subs.values()].find((d) => d.nodes.includes(n)), cur: n.id, trail: [] }));
+    this.trail = [];
+    this.cur = null;
+    if (this.doc !== doc) { this.use(doc); this.board.fit(); }
+    this.go(node.id, { record });
+    this.pane.focus({ preventScroll: true });
+  }
   // edge 를 주면 점이 그 선을 따라 간 다음에 연다
-  async go(id, { edge = null, back = false, auto = false } = {}) {
+  async go(id, { edge = null, back = false, auto = false, record = true } = {}) {
     if (!auto) this.stop(); const n = this.by.get(id); if (!n || n.kind === 'note') return; const turn = (this.turn = (this.turn || 0) + 1);
     if (this.home.has(id)) { this.folded.delete(this.home.get(id)); this.drawBoard(); this.marks(); }
     if (!edge && this.cur && !back) { const e = outs(this.doc, this.cur).find((x) => x.to === id && this.by.get(this.cur).kind !== 'branch'); if (e) edge = e.id; }
     if (edge) { this.board.reveal(id); await this.board.travel(edge); if (turn !== this.turn || this.gone) return; }
     if (!back && this.cur && this.cur !== id) this.trail.push(this.cur);
-    this.cur = id; if (!this.path.length) this.onAt?.(id); if (!this.part.seen[id]) this.change((r) => { r.seen[id] = new Date().toISOString(); }, { quiet: true });
+    this.cur = id; if (!this.path.length) this.onAt?.(id); if (record && !this.part.seen[id]) this.change((r) => { r.seen[id] = new Date().toISOString(); }, { quiet: true });
     this.render(); this.el.classList.add('reading'); this.openToc(false); requestAnimationFrame(() => { if (!this.gone && this.cur === id) this.board.reveal(this.shown(id), { min: (this.board.rect().width < 700 ? 0.62 : 0.6) * SIZES[look.size] }); });
   }
   leave() { this.cur = null; this.trail = []; this.onAt?.(null); this.el.classList.remove('reading'); this.board.keepId = null; this.render(); }
@@ -123,13 +137,27 @@ export class Reader {
     const name = h('input#me-name', { type: 'text', value: this.run.name, maxlength: 40, oninput: () => { const i = document.getElementById('run-name'); if (i) { i.value = name.value; i.dispatchEvent(new Event('input')); } } }), day = hasDue(this.top, this.subs) && dayInput({ id: 'me-start', value: this.run.start }, (v) => { this.change((r) => { r.start = v; }, { whole: true }); });
     return h('section.me-card', null, h('div.pair.big', null, h('div.f', null, h('label', { for: 'me-name' }, t('run.name')), name), day && h('div.f', null, h('label', { for: 'me-start' }, t('run.start')), day)), h('p.dim', null, t(day ? 'me.tip.day' : 'me.tip')));
   }
-  // 하던 곳: 할 일이 남은 첫 칸, 없으면 아직 보지 않은 첫 단계
-  resume() { if (this.path.length || !Object.keys(this.part.seen).length) return null; const l = activeNodes(this.doc, this.part.picks).filter((n) => n.kind === 'step'); return l.find((n) => !this.isDone(n)) || null; }
+  resume() {
+    if (this.path.length) return null;
+    const steps = walk(this.top, this.run, this.kids);
+    const blocked = steps.find(({ node, part }) => part.stuck?.[node.id]);
+    if (blocked) return { ...blocked, label: 'read.blocked' };
+    const retry = steps.find(({ node, part }) => needsRetry(node, part));
+    if (retry) return { ...retry, label: 'read.retry' };
+    if (!steps.some(({ node, part }) => part.seen[node.id])) return null;
+    const next = steps.find(({ doc, node, part }) => {
+      if (node.kind === 'branch') return !part.picks[node.id] && outs(doc, node.id).length > 1;
+      if (node.kind !== 'step') return false;
+      const tasks = tasksOf(node).filter((x) => x.text.trim());
+      return tasks.length ? tasks.some((x) => !part.done[x.id]) : !part.seen[node.id];
+    });
+    return next && { ...next, label: 'read.resume' };
+  }
   drawIntro() {
     const more = this.resume();
     const steps = this.doc.nodes.filter((x) => x.kind === 'step').length, br = this.doc.nodes.filter((x) => x.kind === 'branch').length, all = this.doc.nodes.flatMap((x) => x.blocks), vids = all.filter((b) => b.type === 'link' && isVideo(b.url)).length, docs = all.filter((b) => b.type === 'page' || b.type === 'file').length, ch = this.changes && !this.path.length ? this.changes : null;
     put(this.pane, h('div.intro', null, h('h1', null, this.doc.title), this.doc.summary && h('p.sum', null, this.doc.summary), h('p.dim', null, [t('count.steps', { n: steps }), br && t('count.ways', { n: br }), docs && t('count.docs', { n: docs }), vids && t('count.videos', { n: vids })].filter(Boolean).join(', ')),
-      h('div.intro-acts', null, more && btn(t('read.resume', { n: more.title || t('node.untitled') }), { class: 'main big', onclick: () => this.go(more.id) }, 'next'), steps + br > 0 && btn(t('read.begin'), { class: more ? '' : 'main big', onclick: () => this.next() }, more ? null : 'next'), steps + br > 0 && this.onShow && btn(t('show.start'), { class: 'big', onclick: () => this.onShow(this.doc) }, 'show')),
+      h('div.intro-acts', null, more && btn(t(more.label, { n: more.node.title || t('node.untitled') }), { class: 'main big', onclick: () => this.jump(more) }, 'next'), steps + br > 0 && btn(t('read.begin'), { class: more ? '' : 'main big', onclick: () => this.next() }, more ? null : 'next'), steps + br > 0 && this.onShow && btn(t('show.start'), { class: 'big', onclick: () => this.onShow(this.doc) }, 'show')),
       !this.multi && this.onSend && !this.path.length && this.meCard(),
       ch?.list.length > 0 && h('section.since', null, h('h2', null, t('since.title')), ch.from && h('p.dim', null, t('since.from', { d: shortDay(new Date(ch.from)) })), h('ul', null, ch.list.slice(0, 60).map((c) => h('li', { class: 'is-' + c.kind }, h('span.chip', null, t('diff.' + c.kind)), h('span', null, c.node && c.doc === this.doc.id && this.by.has(c.node) ? h('button.link', { type: 'button', onclick: () => this.go(c.node) }, c.title) : h('b', null, c.title), c.what && h('small', null, c.what)))))),
       h('p.dim', null, t('read.tip'))));
@@ -150,7 +178,7 @@ export class Reader {
     put(this.bar, btn(t('prev'), { 'data-k': 'back', disabled: !this.cur, onclick: () => { this.stop(); this.back(); } }, 'prev'),
       many ? h('div.ways', { role: 'group', 'aria-label': n.kind === 'branch' ? n.title : t('ways.pick') }, h('span.ask', null, t(n.kind === 'branch' ? 'ways.which' : 'ways.more')), w.map((e, i) => btn(e.label || this.by.get(e.to).title || t('ways.n', { n: i + 1 }), { 'data-k': 'w' + i, class: this.part.picks[this.cur] === e.id ? 'main' : 'pick', 'aria-pressed': String(this.part.picks[this.cur] === e.id), onclick: () => { this.stop(); this.take(e); } })))
         : w.length ? btn(t(this.cur ? 'next' : 'follow'), { 'data-k': 'next', class: 'main', onclick: () => { this.stop(); this.next(); } }, 'next')
-          : up ? btn(t('flow.back', { n: up.doc.title }), { 'data-k': 'next', class: 'main', onclick: () => this.exit() }, 'back') : h('span.fin', null, this.sayEnd(p.total - p.done)),
+          : up ? btn(t('flow.back', { n: up.doc.title }), { 'data-k': 'next', class: 'main', onclick: () => this.exit() }, 'back') : p.stuck.length || p.retry.length ? btn(t(p.stuck.length ? 'stuck.tag' : 'quiz.review'), { class: 'pick', onclick: () => this.jump(p.current) }) : h('span.fin', null, this.sayEnd(p.total - p.done)),
       this.doc.nodes.length > 1 && play);
     if (had) (this.bar.querySelector(`[data-k="${had}"]:not(:disabled)`) || this.bar.querySelector('.ways button, .main'))?.focus({ preventScroll: true });
   }

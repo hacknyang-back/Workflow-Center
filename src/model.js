@@ -215,13 +215,20 @@ export function unsure(doc, picks = {}) {
   }
   m.set(key, out); return out;
 }
+// 답을 보내지 않은 기록은 오답으로 세지 않는다.
+export const needsRetry = (node, part) => node.blocks.some((b) =>
+  b.type === 'quiz' && Number.isInteger(part.answers?.[b.id]) && part.answers[b.id] !== b.answer);
+
 export function progress(doc, run, today = dayKey(new Date()), subs = null) {
   const steps = walk(doc, run, subs), list = [], stuck = [];
   for (const s of steps) { for (const x of tasksOf(s.node)) if (x.text.trim()) { const d = dueDate(run.start, x.due); list.push({ ...s, task: x, done: s.part.done[x.id] || '', day: d ? dayKey(d) : '' }); } if (s.part.stuck?.[s.node.id]) stuck.push({ ...s, ...s.part.stuck[s.node.id] }); }
   const done = list.filter((x) => x.done), open = list.filter((x) => !x.done), due = open.filter((x) => x.day && x.day <= today), sure = due.filter((x) => !unsure(x.doc, x.part.picks).has(x.node.id)), late = sure.filter((x) => x.day < today), now = sure.filter((x) => x.day === today);
-  // 지금 하고 있는 칸: 할 일이 남은 첫 칸, 할 일이 없으면 아직 보지 않은 첫 단계
-  const at = open[0]?.node || (list.length ? null : steps.find((s) => s.node.kind === 'step' && !s.part.seen[s.node.id])?.node) || null;
-  return { total: list.length, done: done.length, late: late.length, today: now.length, pct: list.length ? Math.round((done.length / list.length) * 100) : 0, lateList: late, todayList: now, unsure: due.length - sure.length, dated: open.some((x) => x.task.due != null), list, stuck, at };
+  // 체크 수와 별도로, 도움이 필요한 칸을 먼저 연다. 갈래를 바꾸면 이전 경로는 제외된다.
+  const retry = steps.filter(({ node, part }) => needsRetry(node, part));
+  const help = stuck[0] || retry[0];
+  const current = help || open[0] || (!list.length && steps.find(({ node, part }) => node.kind === 'step' && !part.seen[node.id]));
+  const at = current?.node || null;
+  return { retry, current: current || null, total: list.length, done: done.length, late: late.length, today: now.length, pct: list.length ? Math.round((done.length / list.length) * 100) : 0, lateList: late, todayList: now, unsure: due.length - sure.length, dated: open.some((x) => x.task.due != null), list, stuck, at };
 }
 
 // ── 날짜 ──

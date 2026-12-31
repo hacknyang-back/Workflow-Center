@@ -14,9 +14,9 @@ export class Present {
     this.el = h('div.present', { role: 'dialog', 'aria-modal': 'true', 'aria-label': t('show.name') }, this.stage, this.text, this.foot); document.body.append(this.el); document.getElementById('app').inert = true;
     this.board = new Board(this.stage, { map: false, on: { tap: (id) => this.go(id), open: (id) => this.go(id) } });
     this.onKey = (e) => this.key(e); document.addEventListener('keydown', this.onKey); this.size(0); this.use(doc);
-    if (at && this.by.has(at)) { this.mid = true; this.go(at); } else this.draw(); this.text.focus({ preventScroll: true });
+    if (at && this.by.has(at)) { this.go(at); } else this.draw(); this.text.focus({ preventScroll: true });
   }
-  use(doc) { this.doc = doc; this.by = new Map(doc.nodes.map((n) => [n.id, n])); this.board.setDoc(doc); this.board.fit(); }
+  use(doc) { this.turn = (this.turn || 0) + 1; this.wide = false; this.doc = doc; this.by = new Map(doc.nodes.map((n) => [n.id, n])); this.board.setDoc(doc); this.board.fit(); }
   get part() { return partOf(this.run, this.doc.id, this.top.id); }
   close() { if (this.gone) return; this.gone = true; document.removeEventListener('keydown', this.onKey); this.board.destroy(); this.el.remove(); document.getElementById('app').inert = false; document.documentElement.style.setProperty('--k', this.k0); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); this.back0?.focus?.(); this.onClose(this.path.length ? null : this.cur); }
   size(d) { scale = Math.max(0, Math.min(ZOOMS.length - 1, scale + d)); document.documentElement.style.setProperty('--k', ZOOMS[scale]); }
@@ -28,12 +28,12 @@ export class Present {
   ways() { if (!this.cur) { const f = firstNode(this.doc); return f ? [{ to: f.id }] : []; } return outs(this.doc, this.cur); }
   take(e) { if (this.by.get(this.cur)?.kind === 'branch') this.part.picks[this.cur] = e.id; return this.go(e.to, e.id); }
   next() { const w = this.ways(); if (w.length === 1) this.take(w[0]); else if (w.length > 1) { const p = w.find((e) => e.id === this.part.picks[this.cur]); if (p) this.take(p); else this.text.querySelector('.show-ways button')?.focus(); } else if (this.path.length) this.exit(); }
-  back() { const id = this.trail.pop() || (this.cur && ins(this.doc, this.cur)[0]?.from); if (id) this.go(id, null, true); else if (this.cur) { this.cur = null; this.draw(); this.board.fit(true); } else if (this.path.length) this.exit(); }
+  back() { const id = this.trail.pop() || (this.cur && ins(this.doc, this.cur)[0]?.from); if (id) this.go(id, null, true); else if (this.cur) { this.turn++; this.cur = null; this.draw(); this.board.fit(true); } else if (this.path.length) this.exit(); }
   enter(id) { const d = this.subs.get(id); if (!d || this.path.length >= 8) return; this.path.push({ doc: this.doc, cur: this.cur, trail: this.trail }); this.cur = null; this.trail = []; this.use(d); this.draw(); }
   exit() { const p = this.path.pop(); if (!p) return; this.cur = null; this.trail = []; this.use(p.doc); this.go(p.cur, null, true); this.trail = p.trail; }
   // 전체 그림과 지금 자리를 오간다
-  whole() { this.wide = !this.wide; if (this.wide || !this.cur) this.board.fit(true); else this.zoomTo(this.cur, 700); this.marks(); this.drawBar(); }
-  first() { this.path = []; this.trail = []; this.cur = null; this.mid = false; this.use(this.top); this.draw(); this.board.fit(true); }
+  whole() { this.turn = (this.turn || 0) + 1; this.wide = !this.wide; if (this.wide || !this.cur) this.board.fit(true); else this.zoomTo(this.cur, 700); this.marks(); this.drawBar(); }
+  first() { this.path = []; this.trail = []; this.cur = null; this.run = blankRun(); this.use(this.top); this.draw(); this.board.fit(true); }
   zoomTo(id, ms) { const r = this.board.rect(), z = Math.max(0.5, Math.min(1.5, r.width / 620)); this.board.touched = true; return this.board.glide(this.board.camAt(id, z), ms); }
   async go(id, edge = null, back = false) {
     const n = this.by.get(id); if (!n || n.kind === 'note') return; const first = !this.cur, from = this.cur, turn = (this.turn = (this.turn || 0) + 1); if (!back && from && from !== id) this.trail.push(from);
@@ -57,9 +57,9 @@ export class Present {
   }
   drawBar() {
     const w = this.ways(), many = w.length > 1, list = activeNodes(this.doc, this.part.picks), i = list.findIndex((n) => n.id === this.cur), had = this.foot.contains(document.activeElement) ? document.activeElement.dataset.k : '';
-    put(this.foot, h('div.show-l', null, h('span.show-at', null, this.cur ? `${i + 1} / ${list.length}` : t('show.all')), iconBtn('fit', t(this.wide ? 'show.here' : 'show.whole'), { onclick: () => this.whole(), 'aria-pressed': String(!!this.wide) }), iconBtn('type', t('show.big'), { onclick: () => { if (scale === ZOOMS.length - 1) scale = -1; this.size(1); } }), document.documentElement.requestFullscreen && iconBtn('full', t('show.full'), { onclick: () => this.full() })),
+    put(this.foot, h('div.show-l', null, h('span.show-at', null, this.cur && i >= 0 ? `${i + 1} / ${list.length}` : t('show.all')), iconBtn('fit', t(this.wide ? 'show.here' : 'show.whole'), { onclick: () => this.whole(), 'aria-pressed': String(!!this.wide) }), iconBtn('type', t('show.big'), { onclick: () => { if (scale === ZOOMS.length - 1) scale = -1; this.size(1); } }), document.documentElement.requestFullscreen && iconBtn('full', t('show.full'), { onclick: () => this.full() })),
       h('div.show-m', null, btn(t('prev'), { 'data-k': 'b', disabled: !this.cur && !this.path.length, onclick: () => this.back() }, 'prev'), many ? h('div.ways', { role: 'group', 'aria-label': this.by.get(this.cur).title }, w.map((e, j) => btn(e.label || this.by.get(e.to).title || t('ways.n', { n: j + 1 }), { 'data-k': 'w' + j, class: this.part.picks[this.cur] === e.id ? 'main' : 'pick', onclick: () => this.take(e) }))) : w.length ? btn(t(this.cur ? 'next' : 'show.begin'), { 'data-k': 'n', class: 'main', onclick: () => this.next() }, 'next') : this.path.length ? btn(t('flow.back', { n: this.path[this.path.length - 1].doc.title }), { 'data-k': 'n', class: 'main', onclick: () => this.exit() }, 'back') : h('span.fin', null, t('show.end'))),
-      h('div.show-r', null, this.mid && btn(t('show.first'), { class: 'ghost', onclick: () => this.first() }), btn(t('show.close'), { onclick: () => this.close() }, 'x')));
+      h('div.show-r', null, this.cur && btn(t('show.first'), { class: 'ghost', 'aria-label': t('show.first'), title: t('show.first'), onclick: () => this.first() }, 'undo'), btn(t('show.close'), { 'aria-label': t('show.close'), title: t('show.close'), onclick: () => this.close() }, 'x')));
     if (had) (this.foot.querySelector(`[data-k="${had}"]:not(:disabled)`) || this.foot.querySelector('.ways button,.main'))?.focus({ preventScroll: true });
   }
 }

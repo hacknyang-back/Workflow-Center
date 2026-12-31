@@ -6,6 +6,17 @@ import { toRunFile, readRunFile, NO_TIME } from '../src/runfile.js';
 import { cell, toCsv, peopleCsv, tasksCsv, toIcs, foldLine, rowOf } from '../src/table.js';
 
 const doc = EXAMPLES[1], run = () => ({ ...M.blankRun('새내기'), id: 'r1', start: '2026-12-01', done: { 'pass-k0': '2026-12-01T01:00:00.000Z' }, seen: { pass: '2026-12-01T01:00:00.000Z' }, answers: { 'sec-q': 2 }, stuck: { account: { why: '=메일이, 안 와요\n; 급해요', at: '2026-12-02T01:00:00.000Z' } } });
+test('막힘과 응답한 오답을 남은 일보다 먼저 표시하고 보내지 않은 답을 추측하지 않는다', () => {
+  const r = run(), quiz = doc.nodes.find((n) => n.id === 'sec').blocks.find((b) => b.type === 'quiz');
+  r.answers[quiz.id] = (quiz.answer + 1) % quiz.options.length;
+  assert.equal(M.progress(doc, r).at.id, 'account');
+  delete r.stuck;
+  assert.equal(M.progress(doc, r).at.id, 'sec');
+  const shared = readRunFile(toRunFile(doc, null, r)).run;
+  assert.equal(M.progress(doc, M.normalizeRun(shared, doc)).retry.length, 0);
+  r.answers[quiz.id] = quiz.answer;
+  assert.equal(M.progress(doc, r).at.id, 'pass');
+});
 // 표를 다시 읽는다(시험용)
 const parse = (s) => { const rows = [[]]; let cur = '', q = false; for (let i = 1; i < s.length; i++) { const c = s[i]; if (q) { if (c === '"' && s[i + 1] === '"') { cur += '"'; i++; } else if (c === '"') q = false; else cur += c; } else if (c === '"') q = true; else if (c === ',') { rows.at(-1).push(cur); cur = ''; } else if (c === '\n') { rows.at(-1).push(cur); cur = ''; rows.push([]); } else if (c !== '\r') cur += c; } rows.pop(); return rows; };
 

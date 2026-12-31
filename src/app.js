@@ -82,7 +82,17 @@ const app = {
   tools(doc, mode, at) { return [['show', t('show.name'), () => this.present(doc, at())], ['book', t('guide'), () => this.guide(doc)], !isExample(doc.id) && ['history', t('past'), () => this.past(doc.id)], ['table', t('track.of'), () => this.track(doc.id)], ['find', t('find'), () => this.find(), 'Ctrl+K'], ['look', t('look.title'), () => this.settings()]]; },
   settings() { settingsBox({ onLang: () => this.route() }); },
   find() { if (document.querySelector('.find-box')) return; findBox(async () => [...(await store.loadAll()).map(resolve), ...TEMPLATES], (id, node) => this.read(id, node)); },
-  async present(doc, at = null) { if (document.querySelector('.present')) return; const subs = await this.subsOf(doc); new Present(resolve(doc), { subs: new Map([...subs].map(([k, d]) => [k, resolve(d)])), at, onClose: (id) => { if (id && this.view instanceof Reader && this.view.doc.id === doc.id) this.view.go(id); } }); },
+  async present(doc, at = null) {
+    if (document.querySelector('.present')) return;
+    if (this.view instanceof Reader) {
+      const reader = this.view;
+      reader.stop();
+      return new Present(reader.doc, { subs: reader.subs, at: reader.cur,
+        onClose: (id) => { if (id && this.view === reader) reader.go(id, { record: false }); } });
+    }
+    const subs = await this.subsOf(doc);
+    new Present(resolve(doc), { subs: new Map([...subs].map(([k, d]) => [k, resolve(d)])), at });
+  },
   async guide(doc, kind, run = null) { if (document.querySelector('.guide-box')) return; this.view?.flush?.(); const subs = await this.subsOf(doc); new Guide(resolve(doc), { kind, run, subs: new Map([...subs].map(([k, d]) => [k, resolve(d)])) }); },
   // ── 판 기록 ──
   async past(id) {

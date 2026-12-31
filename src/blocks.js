@@ -29,7 +29,22 @@ export function showBlock(b, ctx) {
   if (b.type === 'tasks') return showTasks(b, ctx);
   if (b.type === 'file') return showFile(b);
   if (b.type === 'quiz') {
-    const box = h('fieldset.quiz'), draw = () => { const a = run?.answers[b.id], ok = a === b.answer; put(box, h('legend', null, b.q || t('quiz.q')), b.options.map((o, i) => h('button', { type: 'button', 'aria-pressed': String(a === i), class: a == null ? '' : i === b.answer ? 'right' : a === i ? 'wrong' : '', disabled: !run, onclick: () => { change((r) => { r.answers[b.id] = i; }); draw(); } }, h('span', null, o), a != null && i === b.answer && icon('check', 18), a === i && !ok && icon('x', 18))), a != null && h('p.why', { role: 'status' }, h('b', null, t(ok ? 'quiz.right' : 'quiz.wrong') + ' '), ok ? b.why : '')); }; draw(); return box;
+    const box = h('fieldset.quiz');
+    const draw = () => {
+      const a = run?.answers[b.id], ok = a === b.answer;
+      put(box, h('legend', null, b.q || t('quiz.q')), b.options.map((o, i) =>
+        h('button', { type: 'button', 'aria-pressed': String(a === i),
+          class: a !== i ? '' : ok ? 'right' : 'wrong', disabled: !run,
+          onclick: () => {
+            change((r) => { r.answers[b.id] = i; });
+            draw();
+            box.querySelector('[aria-pressed=true]')?.focus({ preventScroll: true });
+          } }, h('span', null, o), a === i && icon(ok ? 'check' : 'x', 18))),
+        a != null && h('p.why', { role: 'status' }, h('b', null, t(ok ? 'quiz.right' : 'quiz.wrong') + ' '),
+          b.why, !ok && [' ', t('quiz.retry')]));
+    };
+    draw();
+    return box;
   }
   return null;
 }
