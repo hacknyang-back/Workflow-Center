@@ -7,7 +7,7 @@ import { ICONS, iconName } from './icons.js';
 import { layout } from './layout.js';
 import { sizeOf } from './size.js';
 import { putFile, getFile, fileIds } from './files.js';
-import { usedVars, renameVar, varKey } from './vars.js';
+import { previewText, usedVars, renameVar, varKey } from './vars.js';
 import { copyText } from './blocks.js';
 import { KINDS, COLORS, MAX, kindName, colorName, blockName, FILE_TYPES, GRID, blankNode, blankBlock, link, removeNodes, cloneNodes, outs, review, uid, webUrl, isVideo, mimeOf, parseDue, dueLabel } from './model.js';
 
@@ -182,7 +182,14 @@ export class Editor {
   blockBox(n, b, i) {
     const mv = (d) => this.change(() => { n.blocks.splice(i, 1); n.blocks.splice(i + d, 0, b); }), k = 'bk' + b.id;
     let body;
-    if (b.type === 'text') { const ta = this.text('t-' + b.id, t('block.text'), b.text, (v) => { b.text = v; }, { max: 6000, area: true, key: k, hide: true, ph: t('ed.text.ph') }); body = [ta, marks(ta)]; }
+    if (b.type === 'text') {
+      const ta = this.text('t-' + b.id, t('block.text'), b.text, (v) => { b.text = v; }, { max: 6000, area: true, key: k, hide: true, ph: t('ed.text.ph') });
+      const view = h('div.rich.instruction-preview', { tabindex: '0', role: 'region', 'aria-label': t('guide.preview') });
+      const draw = () => put(view, ta.value.trim() ? rich(previewText(this.doc, ta.value)) : h('p.dim', null, t('ed.text.ph')));
+      ta.addEventListener('input', draw);
+      draw();
+      body = [ta, marks(ta), h('details.live-preview', { open: true }, h('summary', null, t('guide.preview')), view)];
+    }
     else if (b.type === 'link') {
       const say = h('p.say'), tell = (raw) => { const v = isVideo(b.url); say.className = 'say' + (raw && !b.url ? ' bad' : ''); say.textContent = !raw ? '' : !b.url ? t('ed.link.bad') : v ? t('ed.link.video') : t('ed.link.web'); };
       const url = h('input', { id: 'u-' + b.id, type: 'text', inputmode: 'url', maxlength: 2000, placeholder: t('ed.link.ph'), 'aria-label': t('ed.link.url'), oninput: (e) => { this.change(() => { b.url = webUrl(e.target.value); }, { key: k + 'u', typing: true }); tell(e.target.value.trim()); } }); url.value = b.url; tell(b.url); body = [url, say, this.text('lt-' + b.id, t('ed.link.name'), b.title, (v) => { b.title = v; }, { max: 80, key: k, hide: true, ph: t('ed.link.name.ph') })];

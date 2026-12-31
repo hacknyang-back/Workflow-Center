@@ -6,6 +6,8 @@ const mapOf = (doc) => new Map((doc.vars || []).map((v) => [varKey(v.name), v.va
 // 값이 비었거나 모르는 이름이면 적은 그대로 남겨 눈에 띄게 한다
 const fill = (text, map) => (text.includes('{{') ? text.replace(SLOT, (all, name) => map.get(varKey(name)) || all) : text);
 
+export const previewText = (doc, text) => fill(text, mapOf(doc));
+
 function eachText(doc, fn) {
   doc.title = fn(doc.title); doc.summary = fn(doc.summary);
   for (const a of doc.areas) a.title = fn(a.title);

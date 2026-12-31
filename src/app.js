@@ -26,7 +26,6 @@ import { changesOf, diffDocs } from './diff.js';
 import { History, Compare, whenText } from './history.js';
 import { Guide } from './guide.js';
 import { toPng } from './paint.js';
-import { printRun } from './print.js';
 import { BACKUP, readBackup, autoBackup, listBackups, keepNow } from './backup.js';
 import { backupBox, pickBox } from './backupbox.js';
 
@@ -84,7 +83,7 @@ const app = {
   settings() { settingsBox({ onLang: () => this.route() }); },
   find() { if (document.querySelector('.find-box')) return; findBox(async () => [...(await store.loadAll()).map(resolve), ...TEMPLATES], (id, node) => this.read(id, node)); },
   async present(doc, at = null) { if (document.querySelector('.present')) return; const subs = await this.subsOf(doc); new Present(resolve(doc), { subs: new Map([...subs].map(([k, d]) => [k, resolve(d)])), at, onClose: (id) => { if (id && this.view instanceof Reader && this.view.doc.id === doc.id) this.view.go(id); } }); },
-  async guide(doc, kind) { if (document.querySelector('.guide-box')) return; this.view?.flush?.(); const subs = await this.subsOf(doc); new Guide(resolve(doc), { kind, subs: new Map([...subs].map(([k, d]) => [k, resolve(d)])) }); },
+  async guide(doc, kind, run = null) { if (document.querySelector('.guide-box')) return; this.view?.flush?.(); const subs = await this.subsOf(doc); new Guide(resolve(doc), { kind, run, subs: new Map([...subs].map(([k, d]) => [k, resolve(d)])) }); },
   // ── 판 기록 ──
   async past(id) {
     const got = await this.load(() => store.loadDoc(id)); if (!got) return; if (!got.doc) return this.lost(got); const { doc } = got; this.hash('#past-' + id); document.title = resolve(doc).title;
@@ -214,7 +213,7 @@ const app = {
     const out = async (kind) => {
       try {
         const run = withRun.checked ? runs[+pick.value || 0] : null; let ok;
-        if (kind === 'guide') { dlg.close(); return this.guide(doc); } if (kind === 'print') { dlg.close(); return printRun(look, run || undefined); } // 켜지 않았으면 이름과 체크가 종이에도 나오지 않는다
+        if (kind === 'guide') { dlg.close(); return this.guide(doc, run ? 'list' : 'manual', run); }
         if (kind === 'png') ok = await saveFile(fileName(look.title, '.png'), await toPng(look));
         else { const files = await packFiles(all), html = kind === 'html', changes = chosen(), text = html ? toHtml(JSON.parse(document.getElementById('viewer-template').textContent), document.getElementById('fonts').textContent, doc, run, files, { subs, changes, title: look.title }) : JSON.stringify(toPlain(doc, run, files, { subs, changes }), null, 1); if (text.length > OPEN || new Blob([text]).size > OPEN) return toast(t('out.big')); ok = await saveFile(fileName(look.title, html ? '.html' : '.hnflow'), text, html ? 'text/html' : 'application/json'); if (ok) for (const d of all) if (!isExample(d.id)) await store.addOld(d, 'sent').catch(() => {}); }
         if (ok) { dlg.close(); toast(kind === 'png' ? t('out.done') : t(kind === 'html' ? 'out.sent' : 'out.saved', { n: fileName(look.title, kind === 'html' ? '.html' : '.hnflow') })); }
@@ -222,7 +221,7 @@ const app = {
     };
     const way = (k, ic) => h('button', { type: 'button', 'data-out': k, onclick: () => out(k) }, icon(ic, 24), h('span', null, h('b', null, t('out.' + k)), h('small', null, t(`out.${k}.tip`))));
     const dlg = modal(t('out'), [warns.length > 0 && h('div.warn', null, h('b', null, t('out.warn')), h('ul', null, warns.slice(0, 4).map((w) => h('li', null, w.msg)))),
-      h('div.outs', null, way('html', 'page'), way('file', 'pen'), way('png', 'image'), way('print', 'print'), way('guide', 'book')),
+      h('div.outs', null, way('html', 'page'), way('file', 'pen'), way('png', 'image'), way('guide', 'print')),
       sent.length > 0 && h('div.since-pick', null, h('label.ck', null, tell, h('span', null, t('out.since'), h('small', null, t('out.since.tip')), said)), base),
       subs.size > 0 && h('p.dim', null, t('out.subs', { n: subs.size })), usesNew(doc) && h('p.dim', null, t('out.new')),
       runs.length > 0 && h('label.ck', null, withRun, h('span', null, t('out.run'), h('small', null, t('out.run.tip')))), pick]); say();

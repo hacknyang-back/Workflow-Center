@@ -83,6 +83,14 @@ const scenes = {
   async '칸에 내용 넣기'() {
     const p = await open(); await p.click('text=새 흐름'); await p.click('text=첫 단계 놓기'); await p.keyboard.type('설치하기'); await p.fill('#n-sub', 'IT팀');
     await p.click('.adds button:has-text("지시사항")'); await p.keyboard.type('**꼭** 전원을 연결하세요'); await p.keyboard.press('Enter'); await p.keyboard.type('- 하나');
+    assert.equal(await p.textContent('.instruction-preview strong, .instruction-preview b'), '꼭');
+    assert.equal(await p.textContent('.instruction-preview li'), '하나');
+    await shot(p, 'live');
+    const raw = await p.inputValue('textarea.auto');
+    await p.fill('textarea.auto', '<img src=x onerror=alert(1)>');
+    await count(p, '.instruction-preview img', 0);
+    assert.match(await p.textContent('.instruction-preview'), /<img src=x/);
+    await p.fill('textarea.auto', raw);
     await p.click('.adds button:has-text("유튜브")'); await p.keyboard.type('javascript:alert(1)'); assert.match(await p.textContent('.say.bad'), /주소만/); const u = p.locator('[aria-label="주소"]'); await u.fill('https://www.youtube.com/watch?v=Dlfjq4fXEl8'); assert.match(await p.textContent('.say'), /영상으로/); await p.fill('[aria-label="보여 줄 이름"]', '설치 영상');
     await p.click('.adds button:has-text("할 일")'); await p.keyboard.type('파일 받기'); await p.keyboard.press('Enter'); await p.keyboard.type('다시 켜기'); await count(p, '.task', 2); await p.locator('[aria-label="기한"]').first().fill('D+2'); await p.locator('[aria-label="담당"]').first().fill('본인'); await p.locator('[aria-label="기한"]').last().fill('내일'); await p.locator('[aria-label="기한"]').last().blur(); assert.match(await p.textContent('.task >> nth=1 >> .say.bad'), /D-3/); assert.equal(await p.locator('[aria-label="기한"]').last().inputValue(), '내일', '틀려도 적은 글을 지우지 않는다'); await p.locator('[aria-label="기한"]').last().fill('3일 뒤'); await p.locator('[aria-label="기한"]').last().blur(); assert.equal(await p.locator('[aria-label="기한"]').last().inputValue(), 'D+3'); assert.ok(!(await p.isVisible('.task >> nth=1 >> .say.bad'))); await p.locator('[aria-label="기한"]').last().fill(''); await p.locator('[aria-label="기한"]').last().blur();
     await p.click('.adds button:has-text("문서")'); await p.fill('[aria-label="문서 제목"]', '설치 안내문'); await p.click('text=문서 쓰기'); await p.keyboard.type('# 큰 제목\n<img src=x onerror=alert(1)>\n본문'); await p.waitForSelector('.write .paper h3'); await shot(p, 'write'); await p.click('text=다 썼습니다');
@@ -138,7 +146,27 @@ const scenes = {
     await p.click('text=내보내기'); await p.check('#with-run'); const b = await download(p, () => p.click('[data-out=html]')); assert.ok(b.text.includes('홍길동')); const v = await open('file://' + b.file); assert.equal(await v.inputValue('#run-name'), '홍길동'); assert.match(await v.textContent('.meter'), /1개 끝남/); await count(v, '.seg', 0); clean(v);
     const w = await open('file://' + a.file); assert.equal(await w.title(), '신입사원 첫 주 할 일'); assert.equal(await w.inputValue('#run-name'), ''); await w.click('text=처음부터 따라가기'); await w.click('.follow .main'); await w.click('.tasks li:first-child label'); await w.reload(); assert.match(await w.textContent('.meter'), /1개 끝남/); await shot(w, 'viewer'); clean(w);
     await p.click('text=내보내기'); const [g] = await Promise.all([p.waitForEvent('download'), p.click('[data-out=png]')]); const f = join(tmp, 'a.png'); await g.saveAs(f); const im = readFileSync(f); assert.equal(im.subarray(1, 4).toString(), 'PNG'); assert.ok(im.readUInt32BE(16) > 1200); if (shots) writeFileSync(join(shots, 'export-png.png'), im);
-    await p.evaluate(() => { self.print = () => { self.printed = document.querySelector('.print').innerText; dispatchEvent(new Event('afterprint')); }; }); await p.click('text=내보내기'); await p.click('[data-out=print]'); const bare = await p.evaluate(() => self.printed); assert.match(bare, /신분증 보여 주기/); assert.ok(!/홍길동|✓/.test(bare), '고르지 않으면 종이에도 이름과 체크가 없다'); await p.click('text=내보내기'); await p.check('#with-run'); await p.click('[data-out=print]'); assert.match(await p.evaluate(() => self.printed), /홍길동[\s\S]*신분증 보여 주기[\s\S]*✓/); await count(p, '.print', 0); clean(p);
+    await p.evaluate(() => { self.print = () => { self.printed = document.querySelector('.sheets').innerText; dispatchEvent(new Event('afterprint')); }; });
+    for (const include of [false, true]) {
+      await p.click('text=내보내기');
+      await count(p, '[data-out=print]', 0);
+      if (include) await p.check('#with-run');
+      await p.click('[data-out=guide]');
+      await p.waitForSelector('[data-guide=' + (include ? 'list' : 'manual') + '][aria-pressed=true]');
+      await p.click('[data-guide=list]');
+      await p.waitForSelector('.c-row');
+      if (include) await shot(p, 'checklist');
+      await p.click('.guide-bar .main');
+      const paper = await p.evaluate(() => self.printed);
+      assert.match(paper, /신분증 보여 주기/);
+      assert.equal(paper.includes('홍길동'), include);
+      assert.equal(paper.includes('✓'), include);
+      await p.click('[data-guide=summary]');
+      await p.waitForSelector('.s-cols');
+      assert.doesNotMatch(await p.textContent('.sheets'), /홍길동/);
+      await p.keyboard.press('Escape');
+    }
+    clean(p);
   },
   async '남이 만든 나쁜 파일'() {
     const X = '<img src=x onerror="self.HACK=1"><script>self.HACK=1</script>', bad = { format: 'hacknyang-flow', v: 2, title: '</title>' + X, summary: X, folder: X, nodes: [{ id: 'a', title: X, sub: X, icon: '"><script>', color: 'red;}', blocks: [{ type: 'text', text: X + '\n# ' + X + '\n**' + X + '** `' + X + '` javascript:alert(1) https://good.kr/"onmouseover="self.HACK=1' }, { type: 'link', title: X, url: 'javascript:self.HACK=1' }, { type: 'link', title: 'data', url: 'data:text/html,' + X }, { type: 'page', title: X, text: X }, { type: 'tasks', tasks: [{ text: X, who: X }] }, { type: 'quiz', q: X, options: [X, X], answer: 9 }, { type: 'file', name: 'x.svg', file: 'f' }, { type: 'file', name: X + '.png', file: 'f' }] }, { id: 'b', kind: 'branch', title: X }, { id: 'n', kind: 'note', title: X }], edges: [{ from: 'a', to: 'b', label: X }], areas: [{ title: X, w: 300, h: 200 }], files: { f: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" onload="self.HACK=1"/>').toString('base64') } };
@@ -221,12 +249,18 @@ const scenes = {
   },
   async '마크다운과 변수'() {
     const p = await open(), f = join(tmp, '설치.md'); writeFileSync(f, '# {{제품}} 설치\n\n설치하는 법입니다.\n\n## 준비\n\n{{제품}} {{버전}}을 받습니다.\n\n- [ ] 자리 정하기 D-1\n\n![그림](a.png)\n\n## 잘 켜졌나요?\n\n- 예: 마무리\n- 아니요: 준비\n\n## 마무리\n\n끝입니다.\n'); const [c] = await Promise.all([p.waitForEvent('filechooser'), p.click('text=파일 열기')]); await c.setFiles(f); await p.waitForSelector('dialog >> text=그림 1개'); await p.keyboard.press('Escape'); await count(p, '.editor .nd', 3); await count(p, '.ln', 3);
-    await p.click('.vars >> text=제품 값 넣기'); await p.keyboard.type('가나 서버'); await p.click('.vars >> text=버전 값 넣기'); await p.keyboard.type('2.0'); await p.fill('#vn-0', '제품 이름'); await p.keyboard.press('Tab'); await settle(p); const d = await saved(p); assert.equal(d.title, '{{제품 이름}} 설치'); assert.equal(d.v, 3); await shot(p, 'vars'); await p.click('.seg >> text=보기'); await p.waitForSelector('.reader'); assert.equal(await p.textContent('.intro h1'), '가나 서버 설치'); await nd(p, '준비').click(); assert.match(await p.textContent('.pane'), /가나 서버 2\.0을 받습니다/); clean(p);
+    await p.click('.vars >> text=제품 값 넣기'); await p.keyboard.type('가나 서버'); await p.click('.vars >> text=버전 값 넣기'); await p.keyboard.type('2.0'); await p.fill('#vn-0', '제품 이름'); await p.keyboard.press('Tab'); await settle(p); const d = await saved(p); assert.equal(d.title, '{{제품 이름}} 설치'); assert.equal(d.v, 3); await shot(p, 'vars');
+    await nd(p, '준비').click();
+    assert.match(await p.textContent('.instruction-preview'), /가나 서버 2\.0을 받습니다/);
+    assert.match(await p.inputValue('textarea.auto'), /{{제품 이름}}/);
+    await p.click('.seg >> text=보기');
+    await p.waitForSelector('.reader');
+    await p.keyboard.press('Escape'); assert.equal(await p.textContent('.intro h1'), '가나 서버 설치'); await nd(p, '준비').click(); assert.match(await p.textContent('.pane'), /가나 서버 2\.0을 받습니다/); clean(p);
   },
   async '견본 고르기'() {
     const p = await open(); await p.click('text=견본 33개 모두 보기'); await count(p, '[data-sample]', 33); assert.equal(await p.textContent('.smp-look h2'), '신입사원 첫 주 할 일'); await noOverflow(p, '견본'); await shot(p, 'samples');
     await p.click('.smp-tools >> text=계정과 보안'); await count(p, '[data-sample]', 6); await p.fill('.smp-tools input', '72시간'); await p.waitForTimeout(80); const n = await p.locator('[data-sample]').count(); assert.ok(n >= 2 && n < 6, String(n)); await p.click('[data-sample=wk-lost]'); assert.match(await p.textContent('.smp-look'), /확인한 날짜2026-12-24/); assert.match(await p.textContent('.smp-look .dots'), /혼자 찾는다/); await p.fill('.smp-tools input', '없는낱말'); await count(p, '[data-sample]', 0); assert.match(await p.textContent('.smp .say'), /맞는 견본이 없습니다/);
-    await p.fill('.smp-tools input', ''); await p.click('.smp-tools >> text=제품 안내'); await count(p, '[data-sample]', 13); await p.click('[data-sample=hn-tac]'); assert.match(await p.textContent('.smp-facts'), /1\.2\.1.*Terminal-Access-Center-TAC/); await shot(p, 'samples-product');
+    await p.fill('.smp-tools input', ''); await p.click('.smp-tools >> text=제품 안내'); await count(p, '[data-sample]', 13); await p.click('[data-sample=hn-tac]'); assert.match(await p.textContent('.smp-facts'), /1\.7\.0.*Terminal-Access-Center-TAC/); await shot(p, 'samples-product');
     await p.click('text=열어서 읽기'); await p.waitForSelector('.reader'); await p.goBack(); await p.waitForSelector('.smp'); assert.equal(await p.textContent('.smp-look h2'), 'TAC 설치부터 지우기까지'); await p.click('text=가져와서 고치기'); await p.waitForSelector('.editor'); assert.equal((await saved(p)).title, 'TAC 설치부터 지우기까지'); clean(p);
     const q = await open(APP, { w: 360, h: 740 }); await q.click('text=견본 33개 모두 보기'); await noOverflow(q, '견본 360'); await q.click('[data-sample=wk-patch]'); await q.waitForSelector('.smp.open'); assert.ok(!(await q.isVisible('.smp-left'))); await noOverflow(q, '미리 보기 360'); await shot(q, 'samples-360'); await q.click('text=견본 목록으로'); assert.ok(await q.isVisible('.smp-left')); clean(q);
   },
