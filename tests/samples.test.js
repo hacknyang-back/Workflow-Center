@@ -11,7 +11,7 @@ test('업무 견본 스무 개, 제품 안내 열세 개가 있고 id 가 겹치
 });
 test('견본마다 갈림길과 흔한 실수가 있고, 담당과 기한이 읽힌다', () => {
   for (const d of work) { assert.ok(kinds(d, 'branch') >= 1, d.title + ' 갈림길'); assert.ok(mistakes(d).length >= 2, d.title + ' 흔한 실수'); const tasks = d.nodes.flatMap(M.tasksOf); assert.ok(tasks.length >= 8, d.title); for (const k of tasks) assert.ok(k.who && k.text && !k.text.includes('|'), d.title + ': ' + k.text); }
-  for (const d of products) { assert.ok(kinds(d, 'branch') >= 2, d.title); assert.ok(d.nodes.some((n) => n.title.includes('막히는 곳')), d.title); }
+  for (const d of products) { assert.ok(mistakes(d).length, d.title); assert.ok(kinds(d, 'branch') >= 2, d.title); assert.ok(d.nodes.some((n) => n.title.includes('막히는 곳')), d.title); }
 });
 test('모든 견본은 빠진 곳이 없고, 시작에서 모든 칸에 닿고, 칸이 겹치지 않는다', () => {
   for (const d of TEMPLATES) {
