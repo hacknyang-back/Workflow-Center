@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright';
+import { readFile } from '../../src/share.js';
 
 const dir = process.argv[2] || 'dist/rehearse', here = (p) => new URL(p, import.meta.url);
 mkdirSync(join(dir, 'down'), { recursive: true });
@@ -12,6 +13,7 @@ const big = join(dir, 'big.hnflow');
 execFileSync(process.execPath, [fileURLToPath(here('./make-big.mjs')), big]);
 const text = readFileSync(big, 'utf8'), size = 1 << 19, blobs = [9961472, 9961472];
 const browser = await chromium.launch();
+const backupName = 'backup-' + new Date().toISOString().slice(0, 10).replaceAll('-', '') + '.hnback';
 let backup;
 try {
   for (const name of ['home', 'file', 'restore']) {
@@ -24,7 +26,8 @@ try {
     await p.exposeFunction('hnPart', (i) => text.slice(i * size, (i + 1) * size));
     await p.exposeFunction('hnSaveFile', (n, t) => { writeFileSync(join(dir, name + '-saved.html'), t); return n; });
     await p.exposeFunction('hnBackup', (s) => {
-      backup = { text: s, info: { name: 'test.hnbak', size: Buffer.byteLength(s), at: JSON.parse(s).made } };
+      writeFileSync(join(dir, backupName), s);
+      backup = { text: s, info: { name: backupName, size: Buffer.byteLength(s), at: JSON.parse(s).made } };
       return '';
     });
     await p.exposeFunction('hnBackups', () => backup ? [backup.info] : []);
@@ -39,7 +42,7 @@ try {
     const result = await end.promise.finally(() => clearTimeout(timer));
     await Promise.all(downloads);
     assert.deepEqual(result.errors, []);
-    if (name === 'home') assert.ok(result.examples && result.fonts && result.store);
+    if (name === 'home') assert.ok(result.examples === 6 && result.fonts && result.store);
     else {
       assert.equal(result.stored, 1);
       assert.deepEqual(result.blobs, blobs);
@@ -47,7 +50,13 @@ try {
         assert.deepEqual(result.backup, ['hacknyang-backup', 1, blobs]);
         assert.equal(result.badName, '');
         assert.ok(result.html && result.png && downloads.length);
-        assert.ok(readFileSync(join(dir, 'file-saved.html')).length > text.length);
+        const saved = readFile(readFileSync(join(dir, 'file-saved.html'), 'utf8'));
+        assert.equal(saved.doc.title, '큰 파일이 붙은 흐름');
+        const original = Object.values(JSON.parse(text).files);
+        for (const [i, blob] of [...saved.files.values()].entries()) {
+          assert.ok(Buffer.from(await blob.arrayBuffer()).equals(Buffer.from(original[i], 'base64')));
+        }
+        assert.equal(saved.files.size, original.length);
       }
     }
     await c.close();
