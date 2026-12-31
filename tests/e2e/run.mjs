@@ -139,7 +139,17 @@ const scenes = {
     for (const el of await p.locator('.nd').all()) { const b = await el.boundingBox(); assert.ok(b.x >= r.x && b.x + b.width <= r.x + r.width && b.y >= r.y && b.y + b.height <= r.y + r.height); } for (let i = 0; i < 20; i++) await p.click('[aria-label="크게"]'); assert.equal(await z(), 250); clean(p);
   },
   async '목록에서 여러 개 다루기'() {
-    const p = await open(); await count(p, '.none-yet', 1); await count(p, '.shelf >> nth=1 >> .flow', 6); for (const id of ['ex-rollout', 'ex-outage']) { await copyOf(p, id); await p.fill('#d-folder', id === 'ex-outage' ? '운영' : '배포'); await settle(p); await p.click('.logo'); } await count(p, '.acts.mine', 2); await count(p, '.tabs button', 3); await p.click('.tabs >> text=운영'); await count(p, '.acts.mine', 1); await p.click('.tabs >> text=모두');
+    const p = await open(); await count(p, '.none-yet', 1); await count(p, '.shelf >> nth=1 >> .flow', 6);
+    for (const [id, folder] of [['ex-rollout', '배포'], ['ex-outage', '운영']]) {
+      await copyOf(p, id);
+      const field = p.locator('#d-folder');
+      await field.click(); await field.fill(folder); await field.blur();
+      assert.equal(await field.inputValue(), folder);
+      await p.waitForSelector('.saved:has-text("저장됨")', { state: 'attached' });
+      assert.ok((await table(p, 'heads')).some((d) => d.folder === folder), folder);
+      await p.click('.logo'); await p.waitForSelector('.home');
+    }
+    await count(p, '.acts.mine', 2); await count(p, '.tabs button', 3); await p.click('.tabs >> text=운영'); await count(p, '.acts.mine', 1); await p.click('.tabs >> text=모두');
     await p.click('[aria-label="서비스 장애 대응 복사본 만들기"]'); await count(p, '.acts.mine', 3); await shot(p, 'home'); await p.click('[aria-label="서비스 장애 대응 복사본 지우기"]'); await p.click('dialog >> text=그만두기'); await count(p, '.acts.mine', 3); await p.click('[aria-label="서비스 장애 대응 복사본 지우기"]'); await p.click('dialog .danger'); await count(p, '.acts.mine', 2);
     // 글로 적어 만들기
     await p.click('text=글로 적어 만들기'); assert.match(await p.textContent('.look .say'), /갈림길 1곳/); await shot(p, 'typed'); await p.fill('.typed textarea', '제목: 휴가 신청\n신청하기\n? 승인됐나요\n예 = 끝\n아니요 = 신청하기'); await p.waitForTimeout(250); await p.click('text=이대로 만들기'); await count(p, '.nd', 3); await count(p, '.ln', 3); assert.equal(await p.textContent('.dt'), '휴가 신청'); await p.goBack(); await p.waitForSelector('.home'); await count(p, '.acts.mine', 3); clean(p);
@@ -290,7 +300,11 @@ const scenes = {
   },
   async '진행 관리판'() {
     // 받는 사람 둘이 자기 진행을 파일로 보낸다
-    const p = await open(), day = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }; await p.click('[data-doc=ex-onboard] .face'); await p.click('text=내보내기'); const html = await download(p, () => p.click('[data-out=html]'));
+    // 자정을 걸쳐 실행해도 관리판과 두 파일의 '오늘'이 같다.
+    const p = await open(), today = new Date();
+    today.setHours(12, 0, 0, 0);
+    await p.clock.install({ time: today });
+    const day = (n) => { const d = new Date(today); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }; await p.click('[data-doc=ex-onboard] .face'); await p.click('text=내보내기'); const html = await download(p, () => p.click('[data-out=html]'));
     const send = async (name, start, tasks, why) => { const v = await open('file://' + html.file); await v.fill('#run-name', name); await v.fill('#run-start', start); await v.waitForTimeout(350); await v.click('#toc-pass'); for (let i = 0; i < tasks; i++) await v.locator('.tasks label').nth(i).click(); if (why) { await v.click('text=여기서 막혔어요'); await v.fill('.stuck textarea', why); await v.click('text=적어 두기'); await count(v, '.nd.is-stuck', 1); } await v.click('.toc-acts >> text=진행 보내기'); assert.equal(await v.isChecked('#send-times'), false); const pre = await v.textContent('.preview'); assert.ok(pre.includes(name) && (!why || pre.includes(why))); if (why) await shot(v, 'send'); const f = await download(v, () => v.click('dialog >> text=파일로 저장')); assert.equal(f.name, `${name} 신입사원 첫 주 할 일.hnrun`); assert.ok(!f.text.includes('신분증')); return { v, f }; };
     const a = await send('가온', day(-3), 1, '=출입증 사진을, 다시 찍어야 해요'), b = await send('나래', day(0), 2); await b.v.click('.toc-acts >> text=달력에 넣기'); clean(b.v);
     const ics = await download(b.v, () => b.v.click('.toc-acts >> text=달력에 넣기')); assert.equal(ics.name, '신입사원 첫 주 할 일.ics'); assert.ok(ics.text.includes('DTSTART;VALUE=DATE:' + day(0).replaceAll('-', '')));
@@ -458,7 +472,11 @@ const scenes = {
       await p.click('[data-guide=list]');
       await p.waitForSelector('.c-row'); await look('list');
       await p.keyboard.press('Escape');
-      await p.goto(APP + '#track'); await p.reload(); await p.waitForSelector('#app > *'); await look('track'); await p.goto(APP + '#samples'); await p.reload(); await p.waitForSelector('#app > *'); await look('samples'); await p.goto(APP + '#'); await p.reload(); await p.waitForSelector('.home');
+      for (const [route, selector] of [['track', '.track'], ['samples', '.smp'], ['', '.home']]) {
+        await p.goto(APP + '#' + route); await p.waitForSelector(selector);
+        await p.reload(); await p.waitForSelector(selector);
+        if (route) await look(route);
+      }
       for (const [i, n] of ['', 'find', 'backup', 'look'].entries()) if (n) { await p.locator('.home-tools button').nth(i).click(); await p.waitForSelector('dialog[open]'); await look(n); await p.keyboard.press('Escape'); await count(p, 'dialog[open]', 0); }
       assert.deepEqual(seen, []); clean(p); await c.close();
     }
