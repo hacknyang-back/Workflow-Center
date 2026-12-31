@@ -1,3 +1,49 @@
+# 교육 개선 브랜치 검증
+
+## 회귀 시험과 호환성
+
+2026-12-31~2027-01-01 한국 시간에 Windows에서 Node 26.15.1과 Playwright 1.66.1로 확인했다. 기준은 GitHub 기본 브랜치의 `8068b89`다. 브라우저와 Windows 앱은 별도 시험 프로필에서 견본과 시험용 파일만 사용했다.
+
+| 시험 | 작업 전 | 변경 후 |
+|---|---|---|
+| `npm test` | 81/81 | 82/82 |
+| `npm run build` | 성공 | 성공. guide.html, page.html, viewer-template.html 생성 |
+| `npm run e2e` (Chromium) | 41/41 | 44/44 |
+| Firefox | — | 43/43. 시험 코드 조정 뒤 변경한 4개 장면도 4/4 |
+| WebKit | — | 43/43. 세 장면씩 병렬 실행 |
+| `node tests/windows/rehearse.mjs` | 드라이브 문자가 겹쳐 중단. 경로를 고치자 외부 백업 함수 누락 확인 | 시작, 큰 파일 저장, 새 프로필 복원 모두 통과 |
+| `node tools/build-windows.mjs` | — | Go 시험과 vet 통과. 실행 파일과 설치 파일 생성 |
+
+- 속도 측정 한 건은 Chromium에서만 실행한다. Firefox는 여러 창의 키 입력 간섭을 피하려고 한 장면씩 실행했다. WebKit에서 간헐적으로 실패하던 폴더 탭과 영어 화면은 저장 완료 및 화면 전환을 기다리고 실제 저장값도 확인한다. 관리판 시험은 자정을 넘어도 기준일을 고정한다.
+- 저장 공간 부족, 백업 쓰기 실패 후 재시도, 복구용 기록, 두 창의 충돌, 진행 파일 중복과 역순 수신, 막힌 하위 단계와 오답 재진입, 발표와 학습 기록 분리, 인쇄 시 진행 정보 제외를 확인했다. 한국어와 영어 화면을 확인하고 360px 발표 화면에서 단추가 잘리던 문제를 고쳤다.
+- 실제 0.2.0에서 저장한 v2 파일을 이 브랜치에서 읽고 다시 내보내 0.2.0에서 열었다. 이름, 체크 시각과 PNG 바이트가 유지됐다. 하위 흐름과 변수가 있는 파일은 v3로 확인했다. 저장 형식과 앱 버전은 그대로 뒀다.
+- 리허설에서 첨부 두 개(각 9,961,472바이트)의 HTML 내보내기 결과를 원본과 바이트 단위로 대조했다. 실제 WebView2에서도 `--selftest`로 첫 화면의 견본 6개, 글꼴, 저장소와 외부 백업 복원 결과(문서 1개와 같은 크기의 첨부 2개)를 확인했다. 두 실행 모두 오류가 없었다.
+- 실제 Windows 설치·제거·업데이트와 개인 다운로드 폴더에 쓰는 시험은 하지 않았다. 인쇄는 인쇄 직전 문서와 미리 보기까지 확인했다. 실물 프린터 출력, 화면 읽기 프로그램 청취, 장시간 사용 시험은 남아 있다.
+
+## 제품 안내 대조
+
+2026-12-31에 GitHub의 공개 최신 릴리스와 첨부 파일 목록을 확인하고, 같은 날 기본 브랜치의 문서와 대조했다. 문서 커밋은 릴리스 후 기록이 추가돼 태그와 다를 수 있다. 견본의 근거 파일과 날짜는 각 제품 소스 끝에 있다.
+
+| 제품 | 공개 릴리스 | 문서 커밋 | 다시 확인한 내용 |
+|---|---|---|---|
+| LAC | [v1.3.1](https://github.com/hacknyang-back/Linux-Administration-Center-LAC/releases/tag/v1.3.1) | [2fea394145](https://github.com/hacknyang-back/Linux-Administration-Center-LAC/tree/2fea3941454dc90d654022511119abbcc6883e56e148bad4e81199602f411d0d) | 다운로드 경로와 구버전별 헬퍼 재설치 조건 |
+| DAC | [v0.5.0](https://github.com/hacknyang-back/Docker-Administration-Center-DAC/releases/tag/v0.5.0) | [e348df1581](https://github.com/hacknyang-back/Docker-Administration-Center-DAC/tree/e348df1581b9d9d4678762d335eacd2d7a143c45) | 저장소 이름, 새 폴더, 도우미와 토큰 변경 조건 |
+| KAC | [v0.8.0](https://github.com/hacknyang-back/Kubernetes-Administration-Center-KAC/releases/tag/v0.8.0) | [6cb8c175ed](https://github.com/hacknyang-back/Kubernetes-Administration-Center-KAC/tree/6cb8c175eddbce3bf2fbdc2ac0000035ecde9769) | 실행마다 달라지는 접속 주소와 화면 재빌드 |
+| FAC | [v0.7.0](https://github.com/hacknyang-back/Firewall-Administration-Center-FAC/releases/tag/v0.7.0) | [342a5ca742](https://github.com/hacknyang-back/Firewall-Administration-Center-FAC/tree/342a5ca7429c5f5d896fbafcc9cd77478e69e67542ee3637ad58fd06534ddcda) | 정규 과정과 호스트·실습 랩 구분 |
+| KSC | [v1.7.2](https://github.com/hacknyang-back/Kali-Security-Center-KSC/releases/tag/v1.7.2) | [bf6ce35aeb](https://github.com/hacknyang-back/Kali-Security-Center-KSC/tree/bf6ce35aeb434ed4abcb7a9939232cdcbaad7a5d) | 갱신할 태그와 재로그인, 데이터 폴더 소유자 |
+| SOC | [v1.4.0](https://github.com/hacknyang-back/Security-Operations-Center-SOC/releases/tag/v1.4.0) | [8f5713fa88](https://github.com/hacknyang-back/Security-Operations-Center-SOC/tree/8f5713fa881af5721bf482b0f8599f898247a3a0) | 서명 키 등록 스크립트와 설치 확인 |
+| ITOC | [v1.3.0](https://github.com/hacknyang-back/IT-Operations-Center-ITOC/releases/tag/v1.3.0) | [d13f5a6dc2](https://github.com/hacknyang-back/IT-Operations-Center-ITOC/tree/d13f5a6dc222b12ef6aac7122006838e5d6b2f3f) | 배포 묶음과 빈 설치 옵션, AI 보안 연락처 |
+| DBOC | [v1.5.0-maestro](https://github.com/hacknyang-back/Database-Orchestration-Center-DBOC/releases/tag/v1.5.0-maestro) | [b7aac55d74](https://github.com/hacknyang-back/Database-Orchestration-Center-DBOC/tree/b7aac55d7443c96f14446d084b0f0ddb19aaf0b1) | 릴리스 고정과 DB 기초의 미리 저장된 SQL 결과 |
+| SAC | [v0.7.2](https://github.com/hacknyang-back/Security-Assessment-Center-SAC/releases/tag/v0.7.2) | [129c93cbc3](https://github.com/hacknyang-back/Security-Assessment-Center-SAC/tree/129c93cbc3d609d72e52312fb569012ee90687e2) | 회귀 시험 근거 상태 변경 |
+| DFC | [v0.6.0](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.6.0) | [1a11e21440](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/tree/1a11e21440a9380abdd07c5707849a62d474be6b42b5ae47e4255134ac05778b) | Ubuntu 명령과 Windows ZIP의 지원 범위 |
+| TAC | [v1.7.0](https://github.com/hacknyang-back/Terminal-Access-Center-TAC/releases/tag/v1.7.0) | [cc36446623](https://github.com/hacknyang-back/Terminal-Access-Center-TAC/tree/cc3644662321b31888db6a829c82a216bd7bb9aa) | 실제 설치 파일명과 작업 표시줄 고정 유지 |
+| SCC | [v0.2.0](https://github.com/hacknyang-back/SCC/releases/tag/v0.2.0) | [c2a91b860b](https://github.com/hacknyang-back/SCC/tree/c2a91b860bc7480b216efed1abcce9210c260f0e) | 파일 이름, 강의 세션 기록, 학생용 내보내기 |
+| MAO | [v0.5.0](https://github.com/hacknyang-back/Multi-Agent-Orchestrator-MAO/releases/tag/v0.5.0) | [2c4862e682](https://github.com/hacknyang-back/Multi-Agent-Orchestrator-MAO/tree/2c4862e682a8ddfa3af5266c4c690411032bb66d) | 원장 변경과 분할 계획 승인 |
+
+`node tools/check-products.mjs <검증용 사본 폴더>`에서 13개 모두 커밋, 버전, 근거 파일, 코드 블록과 인라인 표기 553건이 일치했다. 문서에 명시된 설치 옵션은 명령 본문과 분리해 설명했다. TAC 설치 파일명은 README의 공백 대신 실제 첨부 파일명의 마침표를 따랐다. 다른 제품을 설치하거나 그 제품의 운영 명령을 실행하지 않았다.
+
+---
+
 # 확인한 것과 확인하지 않은 것 (0.7.2, 2026-12-26)
 
 환경: 단위 시험은 Windows 11과 Node 24, 화면 시험은 GitHub의 러너와 Playwright 1.66.1에서 돌렸다. Chromium은 Ubuntu, Firefox와 WebKit(사파리와 같은 엔진)은 Windows에서, 모두 화면 없이 돌렸다. 진짜 Windows 창과 설치는 GitHub의 windows-latest에서 확인했다. 흐름은 견본과 지어낸 자료만 썼다.
