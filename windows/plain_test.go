@@ -109,7 +109,9 @@ func TestBackup(t *testing.T) {
 // 저장소가 사라진 뒤 새로 만든 흐름 하나짜리 백업이, 그날의 멀쩡한 백업을 덮으면 안 된다
 func TestBackupKeepsWhatIsGone(t *testing.T) {
 	dir, day := filepath.Join(t.TempDir(), "backup"), time.Date(2026, 12, 1, 9, 0, 0, 0, time.Local)
-	text := func(ids ...string) string { return `{"format":"hacknyang-backup","docs":[{"id":"` + strings.Join(ids, `"},{"id":"`) + `"}]}` }
+	text := func(ids ...string) string {
+		return `{"format":"hacknyang-backup","docs":[{"id":"` + strings.Join(ids, `"},{"id":"`) + `"}]}`
+	}
 	put := func(d time.Time, ids ...string) {
 		if err := writeBackup(dir, text(ids...), d); err != nil {
 			t.Fatal(err)
@@ -167,6 +169,25 @@ func TestBackupClock(t *testing.T) {
 	}
 	if _, err := os.Stat(young); err != nil {
 		t.Error("다른 창이 쓰고 있을 수 있는 파일을 지웠다")
+	}
+}
+
+func TestTransfer(t *testing.T) {
+	var q transfer
+	if q.put(1, 0, backupMax+1, "x") || q.put(1, 1, 4, "x") || !q.put(1, 0, 4, "한") {
+		t.Fatal("first")
+	}
+	if _, ok := q.take(1); ok {
+		t.Fatal("partial")
+	}
+	if q.put(2, 1, 4, "x") || q.put(1, 1, 4, "xx") || !q.put(1, 1, 4, "x") {
+		t.Fatal("bounds")
+	}
+	if s, ok := q.take(1); !ok || s != "한x" {
+		t.Fatal("wrong content")
+	}
+	if _, ok := q.take(1); ok {
+		t.Fatal("reused content")
 	}
 }
 

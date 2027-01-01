@@ -24,11 +24,11 @@ const sha = (t) => `'sha256-${createHash('sha256').update(t, 'utf8').digest('bas
 const csp = (script, styles) => `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${sha(script)}; style-src ${styles.map(sha).join(' ')}; font-src data:; img-src data: blob:; media-src blob:; connect-src 'none'; form-action 'none'; base-uri 'none'">\n`;
 const fill = (t, map) => t.replace(/__(CSP|META|ICON|CSS|DATA_TAG|NOTICE|JS)__/g, (_, k) => map[k]);
 
-const viewerJs = await js('./src/viewer.js'), viewerCss = await css('./src/base.css');
+const viewerJs = await js('./src/viewer.js'), viewerCss = await css('./src/base.css','./src/classroom.css');
 const template = fill(shell, { CSP: csp(viewerJs, [fonts, viewerCss]), META: '', ICON: icon, CSS: viewerCss, DATA_TAG: '<script type="application/json" id="flow-data">__DATA__</script>\n', NOTICE: notice, JS: viewerJs });
 const tplTag = `<script type="application/json" id="viewer-template">${JSON.stringify(template).replace(/</g, '\\u003c')}</script>\n`;
 
-const appJs = await js('./src/app.js'), appCss = await css('./src/base.css', './src/app.css');
+const appJs = await js('./src/app.js'), appCss = await css('./src/base.css', './src/app.css','./src/classroom.css');
 const app = (cspTag, meta) => fill(shell.replaceAll('__TITLE__', title).replace('/*__FONTS__*/', () => fonts), { CSP: cspTag, META: meta, ICON: icon, CSS: appCss, DATA_TAG: tplTag, NOTICE: notice, JS: appJs });
 mkdirSync(new URL('./dist/', import.meta.url), { recursive: true });
 const out = (n, t) => { writeFileSync(new URL('./dist/' + n, import.meta.url), t); console.log(n, (Buffer.byteLength(t) / 1024).toFixed(0) + ' KB'); };

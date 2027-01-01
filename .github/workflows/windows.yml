@@ -68,7 +68,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
           [ "$GITHUB_REF_NAME" = "v$(node -p 'require("./brand.json").version')" ]
-          cd dist && cp guide.html HackNyang-WFC.html && cp ../THIRD-PARTY.txt HackNyang-WFC-THIRD-PARTY.txt && sha256sum HackNyang-* > SHA256SUMS && cat SHA256SUMS
+          cd dist && cp guide.html HackNyang-WFC.html && cp ../THIRD-PARTY.txt HackNyang-WFC-THIRD-PARTY.txt && cp ../LICENSE HackNyang-WFC-LICENSE.txt && cp ../NOTICE HackNyang-WFC-NOTICE.txt && sha256sum HackNyang-* > SHA256SUMS && cat SHA256SUMS
       - if: startsWith(github.ref, 'refs/tags/v')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: release, path: "dist/HackNyang-*\ndist/SHA256SUMS", if-no-files-found: error, retention-days: 3 }

@@ -18,6 +18,7 @@ const card = (ic, title, small, props = {}, tag = 'button.card.go') => h(tag, ta
 // ctx.run 이 있으면 체크하고 답할 수 있다. ctx.change(fn) 은 기록을 바꾸고 저장한다. ctx.enter(id) 는 하위 흐름도로 들어간다.
 export function showBlock(b, ctx) {
   const { run, change } = ctx;
+  if (b.type==='text'&&b.literal)return h('div.rich',null,b.literal==='command'?withCopy([h('pre',{tabindex:'0'},h('code',null,b.text))]):h('p',{style:{'white-space':'pre-wrap'}},b.text));
   if (b.type === 'text') return b.text.trim() ? h('div.rich', null, withCopy(rich(b.text))) : null;
   if (b.type === 'page') return card('page', b.title || t('block.page'), t('page.open', { n: num(b.text.length) }), { onclick: () => openPage(b) });
   if (b.type === 'flow') return showFlow(b, ctx);
@@ -29,7 +30,24 @@ export function showBlock(b, ctx) {
   if (b.type === 'tasks') return showTasks(b, ctx);
   if (b.type === 'file') return showFile(b);
   if (b.type === 'quiz') {
-    const box = h('fieldset.quiz'), draw = () => { const a = run?.answers[b.id], ok = a === b.answer; put(box, h('legend', null, b.q || t('quiz.q')), b.options.map((o, i) => h('button', { type: 'button', 'aria-pressed': String(a === i), class: a == null ? '' : i === b.answer ? 'right' : a === i ? 'wrong' : '', disabled: !run, onclick: () => { change((r) => { r.answers[b.id] = i; }); draw(); } }, h('span', null, o), a != null && i === b.answer && icon('check', 18), a === i && !ok && icon('x', 18))), a != null && h('p.why', { role: 'status' }, h('b', null, t(ok ? 'quiz.right' : 'quiz.wrong') + ' '), ok ? b.why : '')); }; draw(); return box;
+    const box = h('fieldset.quiz');
+    const draw = () => {
+      const a = run?.answers[b.id], ok = a === b.answer;
+      put(box, h('legend', null, b.q || t('quiz.q')), b.options.map((o, i) =>
+        h('button', { type: 'button', 'aria-pressed': String(a === i),
+          class: a !== i || b.deferred ? '' : ok ? 'right' : 'wrong', disabled: !run,
+          onclick: () => {
+            change((r) => { r.answers[b.id] = i; if(b.keys)(r.choices ||= {})[b.id]=b.keys[i]; const history = (r.attempts ||= {})[b.id] ||= []; history.push(i); if(history.length>20) history.shift(); if(b.keys)(r.attemptKeys ||= {})[b.id]=history.map(j=>b.keys[j]); });
+            draw();
+            box.querySelector('[aria-pressed=true]')?.focus({ preventScroll: true });
+          } }, h('span', null, o), a === i && !b.deferred && icon(ok ? 'check' : 'x', 18))),
+        a != null && b.deferred && h('p.why', {role:'status'},t('lab.deferred')),
+        run?.attempts?.[b.id]?.length>1 && h('small.dim',null,t('lab.tries')+' '+run.attempts[b.id].map(i=>i+1).join(' → ')),
+        a != null && !b.deferred && h('p.why', { role: 'status' }, h('b', null, t(ok ? 'quiz.right' : 'quiz.wrong') + ' '),
+          b.why, !ok && [' ', t('quiz.retry')]));
+    };
+    draw();
+    return box;
   }
   return null;
 }

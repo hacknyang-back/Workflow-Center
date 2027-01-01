@@ -71,21 +71,17 @@ func saveText(path, text string) error {
 		path = real
 	}
 	f, err := os.CreateTemp(filepath.Dir(path), "HackNyang-*.tmp")
-	if err != nil { // 파일을 새로 만들 수 없는 폴더라도 있던 파일에는 적을 수 있다
-		return os.WriteFile(path, []byte(text), 0o644)
+	if err != nil {
+		return err
 	}
 	if err = finish(f, text); err != nil {
 		_ = os.Remove(f.Name())
 		return err
 	}
-	if os.Rename(f.Name(), path) == nil {
-		return nil
-	}
-	// 이름은 바꿀 수 없어도 적을 수는 있는 자리(다른 프로그램이 열어 둔 파일). 이것도 안 되면 다 적어 둔 것을 지우지 않고 알린다
-	if err = os.WriteFile(path, []byte(text), 0o644); err != nil {
+	// 교체할 수 없어도 원본을 열어 잘라 쓰지 않는다. 완성된 사본은 보존한다.
+	if err = os.Rename(f.Name(), path); err != nil {
 		return fmt.Errorf("%w (다 적은 내용은 같은 폴더의 %s 에 있습니다)", err, filepath.Base(f.Name()))
 	}
-	_ = os.Remove(f.Name())
 	return nil
 }
 
@@ -98,6 +94,37 @@ func finish(f *os.File, text string) error {
 		err = e
 	}
 	return err
+}
+
+// 큰 HTML을 한 번에 JSON으로 건네면 WebView2, UTF-16, Go가 여러 벌을 만든다.
+// 한 창에서 한 문서만 순서대로 받고 완성된 문자열에만 저장 권한을 넘긴다.
+type transfer struct {
+	buf            strings.Builder
+	id, next, size int
+}
+
+func (t *transfer) put(id, part, size int, text string) bool {
+	if id <= 0 || size < 1 || size > backupMax || len(text) == 0 || len(text) > 1<<20 || part < 0 || part >= 512 {
+		return false
+	}
+	if part == 0 {
+		*t = transfer{id: id, size: size}
+		t.buf.Grow(size)
+	}
+	if id != t.id || part != t.next || size != t.size || len(text) > size-t.buf.Len() {
+		return false
+	}
+	t.buf.WriteString(text)
+	t.next++
+	return true
+}
+func (t *transfer) take(id int) (string, bool) {
+	if id <= 0 || id != t.id || t.buf.Len() != t.size {
+		return "", false
+	}
+	out := t.buf.String()
+	*t = transfer{}
+	return out, true
 }
 
 // 흐름 안의 주소는 http 와 https 만 기본 브라우저로 넘긴다.
@@ -162,7 +189,9 @@ func newKey() string {
 	return hex.EncodeToString(b)
 }
 
-func sameKey(a, b string) bool { return b != "" && subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
+func sameKey(a, b string) bool {
+	return b != "" && subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
+}
 
 // 화면에 먼저 넣는 글. opened 는 openedInParts 가 만든 JSON 이다.
 func bridgeWith(script, key, index, opened string) string {

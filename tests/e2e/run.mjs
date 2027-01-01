@@ -1,5 +1,6 @@
 // 묶은 파일을 진짜 브라우저로 눌러 본다. 장면마다 따로 열어 한꺼번에 돌린다.
 // 쓰는 법: node tests/e2e/run.mjs [장면 이름...]  BROWSER=firefox 도 된다. 느린 컴퓨터에서는 AT_ONCE=4 처럼 한꺼번에 돌릴 수를 줄인다
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, readFileSync, mkdirSync, existsSync } from 'node:fs';
@@ -13,8 +14,10 @@ const browser = await pw[process.env.BROWSER || 'chromium'].launch({ env: { ...p
 
 // Firefox 가 제 안에서 일의 차례를 바꿨다고 알리는 말이다. Firefox 163 에서 고쳤다(bugzilla.mozilla.org 2093538). 이 말 하나만 넘긴다
 const theirs = (s) => process.env.BROWSER === 'firefox' && s.includes('The execution of microtasks on this page was reordered to avoid unsafe execution');
+const sceneContexts = new AsyncLocalStorage();
 async function open(url = APP, { w = 1440, h = 900, ctx, still = true } = {}) {
   const c = ctx || await browser.newContext({ viewport: { width: w, height: h }, acceptDownloads: true, reducedMotion: still ? 'reduce' : 'no-preference' }), p = await c.newPage();
+  sceneContexts.getStore().add(c);
   p.setDefaultTimeout(6000); p.on('filechooser', () => {}); /* 듣는 곳이 하나도 없으면 도구가 파일 창 가로채기를 껐다 켠다. 켜지기 전에 누르면 창을 놓친다 */ p.errors = []; p.requests = [];
   p.on('console', (m) => { if ((m.type() === 'error' || m.type() === 'warning') && !theirs(m.text())) p.errors.push(m.text()); }); p.on('pageerror', (e) => p.errors.push(String(e.stack)));
   p.on('request', (r) => { if (!/^(file|data|blob):/.test(r.url())) p.requests.push(r.url()); });
@@ -83,6 +86,14 @@ const scenes = {
   async '칸에 내용 넣기'() {
     const p = await open(); await p.click('text=새 흐름'); await p.click('text=첫 단계 놓기'); await p.keyboard.type('설치하기'); await p.fill('#n-sub', 'IT팀');
     await p.click('.adds button:has-text("지시사항")'); await p.keyboard.type('**꼭** 전원을 연결하세요'); await p.keyboard.press('Enter'); await p.keyboard.type('- 하나');
+    assert.equal(await p.textContent('.instruction-preview strong, .instruction-preview b'), '꼭');
+    assert.equal(await p.textContent('.instruction-preview li'), '하나');
+    await shot(p, 'live');
+    const raw = await p.inputValue('textarea.auto');
+    await p.fill('textarea.auto', '<img src=x onerror=alert(1)>');
+    await count(p, '.instruction-preview img', 0);
+    assert.match(await p.textContent('.instruction-preview'), /<img src=x/);
+    await p.fill('textarea.auto', raw);
     await p.click('.adds button:has-text("유튜브")'); await p.keyboard.type('javascript:alert(1)'); assert.match(await p.textContent('.say.bad'), /주소만/); const u = p.locator('[aria-label="주소"]'); await u.fill('https://www.youtube.com/watch?v=Dlfjq4fXEl8'); assert.match(await p.textContent('.say'), /영상으로/); await p.fill('[aria-label="보여 줄 이름"]', '설치 영상');
     await p.click('.adds button:has-text("할 일")'); await p.keyboard.type('파일 받기'); await p.keyboard.press('Enter'); await p.keyboard.type('다시 켜기'); await count(p, '.task', 2); await p.locator('[aria-label="기한"]').first().fill('D+2'); await p.locator('[aria-label="담당"]').first().fill('본인'); await p.locator('[aria-label="기한"]').last().fill('내일'); await p.locator('[aria-label="기한"]').last().blur(); assert.match(await p.textContent('.task >> nth=1 >> .say.bad'), /D-3/); assert.equal(await p.locator('[aria-label="기한"]').last().inputValue(), '내일', '틀려도 적은 글을 지우지 않는다'); await p.locator('[aria-label="기한"]').last().fill('3일 뒤'); await p.locator('[aria-label="기한"]').last().blur(); assert.equal(await p.locator('[aria-label="기한"]').last().inputValue(), 'D+3'); assert.ok(!(await p.isVisible('.task >> nth=1 >> .say.bad'))); await p.locator('[aria-label="기한"]').last().fill(''); await p.locator('[aria-label="기한"]').last().blur();
     await p.click('.adds button:has-text("문서")'); await p.fill('[aria-label="문서 제목"]', '설치 안내문'); await p.click('text=문서 쓰기'); await p.keyboard.type('# 큰 제목\n<img src=x onerror=alert(1)>\n본문'); await p.waitForSelector('.write .paper h3'); await shot(p, 'write'); await p.click('text=다 썼습니다');
@@ -91,7 +102,7 @@ const scenes = {
     await p.click('.pick-icon'); await p.click('.icons button:has-text("내려받기")'); await p.click('.colors [aria-label="파랑"]'); await settle(p); await shot(p, 'blocks'); const d = await saved(p); assert.deepEqual(d.nodes[0].blocks.map((b) => b.type), ['text', 'link', 'tasks', 'page', 'quiz', 'file', 'file']); assert.equal(d.nodes[0].icon, 'down'); assert.equal(d.nodes[0].color, 'blue'); assert.equal(d.nodes[0].blocks[2].tasks[0].due, 2);
     // 보기로 바꿔 눌러 본다
     await p.click('.seg button:has-text("보기")'); await p.waitForSelector('.pane .rich b'); assert.equal(await p.textContent('.pane .rich b'), '꼭'); assert.equal(await p.getAttribute('a.vid', 'href'), 'https://www.youtube.com/watch?v=Dlfjq4fXEl8'); assert.equal(await p.getAttribute('a.vid', 'rel'), 'noopener noreferrer'); assert.equal(await p.getAttribute('a.vid', 'target'), '_blank');
-    await p.waitForSelector('.shot img'); await p.click('.pane button:has-text("설치 안내문")'); assert.equal(await p.textContent('dialog h3'), '큰 제목'); assert.match(await p.textContent('dialog .paper'), /<img src=x/); await p.keyboard.press('Escape'); await p.click('.quiz button:has-text("바로 끄기")'); assert.match(await p.textContent('.why'), /다시 생각/); await p.click('.quiz button:has-text("전원 연결")'); assert.match(await p.textContent('.why'), /전원이 먼저/); await shot(p, 'open-node');
+    await p.waitForSelector('.shot img'); await p.click('.pane button:has-text("설치 안내문")'); assert.equal(await p.textContent('dialog h3'), '큰 제목'); assert.match(await p.textContent('dialog .paper'), /<img src=x/); await p.keyboard.press('Escape'); await p.click('.quiz button:has-text("바로 끄기")'); assert.match(await p.textContent('.why'), /다시 생각.*전원이 먼저.*다른 답/); await count(p, '.quiz .right', 0); await p.click('.quiz button:has-text("전원 연결")'); assert.match(await p.textContent('.why'), /전원이 먼저/); await shot(p, 'open-node');
     const pdf = await download(p, () => p.click('.pane button:has-text("설명서.pdf")')); assert.equal(pdf.name, '설명서.pdf'); assert.equal(pdf.text, '%PDF-1.4 test');
     // 내보낸 파일에도 그림과 문서가 들어 있고, 받은 컴퓨터에서 열린다
     await p.click('text=내보내기'); const o = await download(p, () => p.click('[data-out=html]')); const v = await open('file://' + o.file); await v.click('text=처음부터 따라가기'); await v.waitForSelector('.shot img'); assert.equal(await v.evaluate(async () => { const i = document.querySelector('.shot img'); await i.decode(); return i.naturalWidth; }), 1); assert.equal((await download(v, () => v.click('.pane button:has-text("설명서.pdf")'))).text, '%PDF-1.4 test'); clean(v);
@@ -128,7 +139,17 @@ const scenes = {
     for (const el of await p.locator('.nd').all()) { const b = await el.boundingBox(); assert.ok(b.x >= r.x && b.x + b.width <= r.x + r.width && b.y >= r.y && b.y + b.height <= r.y + r.height); } for (let i = 0; i < 20; i++) await p.click('[aria-label="크게"]'); assert.equal(await z(), 250); clean(p);
   },
   async '목록에서 여러 개 다루기'() {
-    const p = await open(); await count(p, '.none-yet', 1); await count(p, '.shelf >> nth=1 >> .flow', 6); for (const id of ['ex-rollout', 'ex-outage']) { await copyOf(p, id); await p.fill('#d-folder', id === 'ex-outage' ? '운영' : '배포'); await settle(p); await p.click('.logo'); } await count(p, '.acts.mine', 2); await count(p, '.tabs button', 3); await p.click('.tabs >> text=운영'); await count(p, '.acts.mine', 1); await p.click('.tabs >> text=모두');
+    const p = await open(); await count(p, '.none-yet', 1); await count(p, '.shelf >> nth=1 >> .flow', 6);
+    for (const [id, folder] of [['ex-rollout', '배포'], ['ex-outage', '운영']]) {
+      await copyOf(p, id);
+      const field = p.locator('#d-folder');
+      await field.click(); await field.fill(folder); await field.blur();
+      assert.equal(await field.inputValue(), folder);
+      await p.waitForSelector('.saved:has-text("저장됨")', { state: 'attached' });
+      assert.ok((await table(p, 'heads')).some((d) => d.folder === folder), folder);
+      await p.click('.logo'); await p.waitForSelector('.home');
+    }
+    await count(p, '.acts.mine', 2); await count(p, '.tabs button', 3); await p.click('.tabs >> text=운영'); await count(p, '.acts.mine', 1); await p.click('.tabs >> text=모두');
     await p.click('[aria-label="서비스 장애 대응 복사본 만들기"]'); await count(p, '.acts.mine', 3); await shot(p, 'home'); await p.click('[aria-label="서비스 장애 대응 복사본 지우기"]'); await p.click('dialog >> text=그만두기'); await count(p, '.acts.mine', 3); await p.click('[aria-label="서비스 장애 대응 복사본 지우기"]'); await p.click('dialog .danger'); await count(p, '.acts.mine', 2);
     // 글로 적어 만들기
     await p.click('text=글로 적어 만들기'); assert.match(await p.textContent('.look .say'), /갈림길 1곳/); await shot(p, 'typed'); await p.fill('.typed textarea', '제목: 휴가 신청\n신청하기\n? 승인됐나요\n예 = 끝\n아니요 = 신청하기'); await p.waitForTimeout(250); await p.click('text=이대로 만들기'); await count(p, '.nd', 3); await count(p, '.ln', 3); assert.equal(await p.textContent('.dt'), '휴가 신청'); await p.goBack(); await p.waitForSelector('.home'); await count(p, '.acts.mine', 3); clean(p);
@@ -138,7 +159,27 @@ const scenes = {
     await p.click('text=내보내기'); await p.check('#with-run'); const b = await download(p, () => p.click('[data-out=html]')); assert.ok(b.text.includes('홍길동')); const v = await open('file://' + b.file); assert.equal(await v.inputValue('#run-name'), '홍길동'); assert.match(await v.textContent('.meter'), /1개 끝남/); await count(v, '.seg', 0); clean(v);
     const w = await open('file://' + a.file); assert.equal(await w.title(), '신입사원 첫 주 할 일'); assert.equal(await w.inputValue('#run-name'), ''); await w.click('text=처음부터 따라가기'); await w.click('.follow .main'); await w.click('.tasks li:first-child label'); await w.reload(); assert.match(await w.textContent('.meter'), /1개 끝남/); await shot(w, 'viewer'); clean(w);
     await p.click('text=내보내기'); const [g] = await Promise.all([p.waitForEvent('download'), p.click('[data-out=png]')]); const f = join(tmp, 'a.png'); await g.saveAs(f); const im = readFileSync(f); assert.equal(im.subarray(1, 4).toString(), 'PNG'); assert.ok(im.readUInt32BE(16) > 1200); if (shots) writeFileSync(join(shots, 'export-png.png'), im);
-    await p.evaluate(() => { self.print = () => { self.printed = document.querySelector('.print').innerText; dispatchEvent(new Event('afterprint')); }; }); await p.click('text=내보내기'); await p.click('[data-out=print]'); const bare = await p.evaluate(() => self.printed); assert.match(bare, /신분증 보여 주기/); assert.ok(!/홍길동|✓/.test(bare), '고르지 않으면 종이에도 이름과 체크가 없다'); await p.click('text=내보내기'); await p.check('#with-run'); await p.click('[data-out=print]'); assert.match(await p.evaluate(() => self.printed), /홍길동[\s\S]*신분증 보여 주기[\s\S]*✓/); await count(p, '.print', 0); clean(p);
+    await p.evaluate(() => { self.print = () => { self.printed = document.querySelector('.sheets').innerText; dispatchEvent(new Event('afterprint')); }; });
+    for (const include of [false, true]) {
+      await p.click('text=내보내기');
+      await count(p, '[data-out=print]', 0);
+      if (include) await p.check('#with-run');
+      await p.click('[data-out=guide]');
+      await p.waitForSelector('[data-guide=' + (include ? 'list' : 'manual') + '][aria-pressed=true]');
+      await p.click('[data-guide=list]');
+      await p.waitForSelector('.c-row');
+      if (include) await shot(p, 'checklist');
+      await p.click('.guide-bar .main');
+      const paper = await p.evaluate(() => self.printed);
+      assert.match(paper, /신분증 보여 주기/);
+      assert.equal(paper.includes('홍길동'), include);
+      assert.equal(paper.includes('✓'), include);
+      await p.click('[data-guide=summary]');
+      await p.waitForSelector('.s-cols');
+      assert.doesNotMatch(await p.textContent('.sheets'), /홍길동/);
+      await p.keyboard.press('Escape');
+    }
+    clean(p);
   },
   async '남이 만든 나쁜 파일'() {
     const X = '<img src=x onerror="self.HACK=1"><script>self.HACK=1</script>', bad = { format: 'hacknyang-flow', v: 2, title: '</title>' + X, summary: X, folder: X, nodes: [{ id: 'a', title: X, sub: X, icon: '"><script>', color: 'red;}', blocks: [{ type: 'text', text: X + '\n# ' + X + '\n**' + X + '** `' + X + '` javascript:alert(1) https://good.kr/"onmouseover="self.HACK=1' }, { type: 'link', title: X, url: 'javascript:self.HACK=1' }, { type: 'link', title: 'data', url: 'data:text/html,' + X }, { type: 'page', title: X, text: X }, { type: 'tasks', tasks: [{ text: X, who: X }] }, { type: 'quiz', q: X, options: [X, X], answer: 9 }, { type: 'file', name: 'x.svg', file: 'f' }, { type: 'file', name: X + '.png', file: 'f' }] }, { id: 'b', kind: 'branch', title: X }, { id: 'n', kind: 'note', title: X }], edges: [{ from: 'a', to: 'b', label: X }], areas: [{ title: X, w: 300, h: 200 }], files: { f: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" onload="self.HACK=1"/>').toString('base64') } };
@@ -161,10 +202,79 @@ const scenes = {
     const p = await open(APP, { w: 360, h: 740 }); await p.click('[data-doc=ex-onboard] .face'); await p.click('[aria-label="더 보기"]'); await p.click('.menu >> text=보기 설정'); await p.click('dialog >> text=어둡게'); assert.equal(await p.getAttribute('html', 'data-theme'), 'dark'); const size = () => p.evaluate(() => [parseFloat(getComputedStyle(document.querySelector('.toc-btn')).fontSize), parseFloat(getComputedStyle(document.querySelector('.nd b')).fontSize)]), [a, b] = await size(); await p.click('dialog >> text=아주 크게'); const [c, d] = await size(); assert.ok(c > a * 1.4 && d === b, '판 안의 글자는 배율로만 커진다'); await noOverflow(p, '아주 크게 360'); await p.keyboard.press('Escape'); await p.click('.follow .main'); await p.click('.follow .main'); await p.waitForSelector('.pane h2'); await noOverflow(p, '따라가기 아주 크게 360'); await shot(p, 'dark-360');
     await p.reload(); assert.equal(await p.getAttribute('html', 'data-theme'), 'dark'); await p.click('.logo'); await p.click('.home-tools >> text=보기 설정'); await p.click('dialog >> text=English'); await p.waitForSelector('h1:has-text("Workflows")'); assert.equal(await p.getAttribute('html', 'lang'), 'en'); await noOverflow(p, '영어 360'); clean(p);
   },
+  async '막힘과 오답에서 이어서 하기'() {
+    const p = await open(), d = flowOf();
+    d.id = 'd-class';
+    d.nodes[1].blocks.push({ type: 'quiz', id: 'q', q: 'Which account?', options: ['Shared', 'Mine'], answer: 1, why: 'Use your own account.' });
+    await openDoc(p, d);
+    await p.click('#toc-b');
+    await p.click('.tasks label');
+    await p.click('.quiz button:first-of-type');
+    await p.click('.stuck button');
+    await p.fill('.stuck textarea', 'Missing account');
+    await p.click('text=적어 두기');
+    await settle(p);
+    await p.reload();
+    await p.click('text=막힌 단계로 돌아가기');
+    assert.equal(await p.inputValue('.stuck textarea'), 'Missing account');
+    await p.click('text=풀렸어요');
+    await settle(p);
+    await p.reload();
+    await p.click('text=오답 다시 풀기');
+    assert.match(await p.textContent('.why'), /Use your own account/);
+    await p.click('.quiz button:last-of-type');
+    await count(p, '.quiz .right', 1);
+    await count(p, '.quiz .wrong', 0);
+    await settle(p);
+    await p.reload();
+    await p.waitForSelector('.intro');
+    assert.doesNotMatch(await p.textContent('.intro'), /오답 다시 풀기|막힌 단계로/);
+    clean(p);
+  },
+  async '발표 다시 시작과 진행 분리'() {
+    const p = await open();
+    await p.click('[data-doc=ex-onboard] .face');
+    await p.click('header >> text=발표');
+    await p.locator('.present [data-id=pass]').click();
+    await p.locator('.present .tasks label').first().click();
+    await p.setViewportSize({ width: 360, height: 740 });
+    await noOverflow(p, '발표를 다시 시작');
+    assert.ok(await p.locator('.show-r button').evaluateAll((buttons) => buttons.every((b) => b.scrollWidth <= b.clientWidth + 1)));
+    await shot(p, 'present-phone');
+    await p.setViewportSize({ width: 1440, height: 900 });
+    await p.click('.show-r >> text=처음부터');
+    await p.locator('.present [data-id=pass]').click();
+    await count(p, '.present .tasks input:checked', 0);
+    await p.keyboard.press('Escape');
+    await settle(p);
+    assert.equal((await table(p, 'runs')).flatMap((r) => r.runs).length, 0);
+    clean(p);
+  },
+  async '0.2 저장소 옮기기와 v2 재저장'() {
+    const p = await open(), doc = flowOf();
+    doc.id = 'd-old';
+    await p.evaluate((d) => {
+      localStorage.setItem('hnflow.doc.' + d.id, JSON.stringify(d));
+      localStorage.setItem('hnflow.runs.' + d.id, JSON.stringify([{ id: 'r-old', name: 'Old', done: { t: d.edited }, seen: { b: d.edited } }]));
+    }, doc);
+    await p.reload();
+    await p.click('[data-doc=d-old] .face');
+    await p.click('#toc-b');
+    assert.equal(await p.inputValue('#run-name'), 'Old');
+    await count(p, '.tasks input:checked', 1);
+    assert.equal(await p.evaluate(() => localStorage.getItem('hnflow.doc.d-old')), null);
+    await p.click('text=내보내기');
+    await p.check('#with-run');
+    const out = JSON.parse((await download(p, () => p.click('[data-out=file]'))).text);
+    assert.equal(out.v, 2);
+    assert.equal(out.run.done.t, doc.edited);
+    assert.equal(out.nodes[1].blocks[1].text, 'Follow the steps.');
+    clean(p);
+  },
   async '발표하기'() {
     const p = await open(); await p.click('[data-doc=ex-onboard] .face'); await p.click('header >> text=발표'); await p.waitForSelector('.present'); assert.equal(await p.textContent('.show-text h1'), '신입사원 첫 주 할 일'); await p.keyboard.press('ArrowRight'); await p.waitForSelector('.show-text h1:has-text("첫 출근")'); await p.keyboard.press('Space'); await p.waitForSelector('.show-text h1:has-text("출입증")'); assert.equal(await p.textContent('.show-at'), '2 / 11'); const [x, y] = await mid(p.locator('.present ' + node('pass'))), b = await p.locator('.present .board').boundingBox(); assert.ok(Math.abs(x - b.x - b.width / 2) < 3 && Math.abs(y - b.y - b.height / 2) < 3, '지금 칸이 가운데에 있다');
     for (let i = 0; i < 5; i++) await p.keyboard.press('ArrowRight'); await p.waitForSelector('.show-text h1:has-text("어떤 일을")'); await p.keyboard.press('2'); await p.waitForSelector('.show-text h1:has-text("업무 시스템")'); await count(p, '.present ' + node('dev') + '.off', 1); await shot(p, 'present'); await p.keyboard.press('ArrowLeft'); await p.waitForSelector('.show-text h1:has-text("어떤 일을")'); await p.keyboard.press('Home'); await count(p, '.show-l [aria-pressed=true]', 1);
-    await p.keyboard.press('Escape'); await count(p, '.present', 0); await p.waitForSelector('.pane h2:has-text("어떤 일을")'); assert.equal((await table(p, 'runs')).flatMap((r) => r.runs).filter((r) => Object.keys(r.seen).length > 1).length, 0, '발표는 진행을 남기지 않는다'); clean(p);
+    await p.keyboard.press('Escape'); await count(p, '.present', 0); await p.waitForSelector('.pane h2:has-text("어떤 일을")'); assert.equal((await table(p, 'runs')).flatMap((r) => r.runs).filter((r) => Object.keys(r.seen).length > 0).length, 0, '발표는 진행을 남기지 않는다'); clean(p);
     // 움직임을 켜 두면 눈에 보이게 옮겨 간다
     const q = await open(APP + '#read-ex-onboard', { still: false }); await q.click('header >> text=발표'); await q.keyboard.press('ArrowRight'); await q.waitForTimeout(1300); await q.keyboard.press('ArrowRight'); const pos = () => q.evaluate(() => document.querySelector('.present .world').style.transform), m = new Set(); for (let i = 0; i < 8; i++) { m.add(await pos()); await q.waitForTimeout(40); } assert.ok(m.size > 3, '부드럽게 옮긴다 ' + m.size); await q.keyboard.press('Escape'); clean(q);
   },
@@ -175,6 +285,12 @@ const scenes = {
     await p.click('text=처음부터 따라가기'); await p.click('.follow .main'); await p.waitForSelector('.pane h2:has-text("단계 0")'); await count(p, '.nd', 15); await p.waitForSelector('.mini:not([hidden])'); await shot(p, 'mini'); const cam = () => p.evaluate(() => document.querySelector('.world').style.transform), was = await cam(); const m = await p.locator('.mini').boundingBox(); await p.mouse.click(m.x + m.width - 14, m.y + m.height / 2); assert.notEqual(await cam(), was); await p.click('[aria-label="한눈에 보기"]'); await p.click('[aria-label="서류 묶음 접기"]'); await count(p, '.k-fold.nd', 1); await p.locator('.k-fold.nd').focus(); await p.keyboard.press('Enter'); await count(p, '.k-fold.nd', 0);
     // 하위 흐름도로 들어가 체크하고 돌아온다
     await p.click('#toc-n12'); await p.click('[data-flow=kid1]'); await p.waitForSelector('.intro h1:has-text("계정 받기")'); assert.match(await p.textContent('.crumbs'), /큰 준비.*계정 받기/); await p.click('#toc-k1'); await p.click('.tasks label'); assert.match(await p.textContent('.meter'), /할 일 2개 가운데 1개 끝남/); await p.click('.crumbs button'); await p.waitForSelector('.pane h2:has-text("단계 12")'); assert.match(await p.textContent('.subflow small'), /1개 가운데 1개/); await p.reload(); await p.waitForSelector('.reader'); assert.match(await p.textContent('.meter'), /2개 가운데 1개 끝남/);
+    await p.click('#toc-n12'); await p.click('[data-flow=kid1]'); await p.click('#toc-k1');
+    await p.click('.stuck button'); await p.fill('.stuck textarea', '신청서 누락'); await p.click('text=적어 두기');
+    await settle(p); await p.reload(); await p.click('text=막힌 단계로 돌아가기');
+    assert.match(await p.textContent('.crumbs'), /큰 준비.*계정 받기/);
+    assert.equal(await p.inputValue('.stuck textarea'), '신청서 누락');
+    await p.click('text=풀렸어요'); await p.click('.crumbs button');
     // 어느 화면에서든 찾는다. 찾은 칸이 열린다
     await p.keyboard.press('Control+k'); await p.keyboard.type('코끼리'); await count(p, '.found button', 1); assert.equal(await p.textContent('.found mark'), '코끼리'); await p.keyboard.press('Enter'); await p.waitForSelector('.pane h2:has-text("신청하기")');
     // 하위 흐름도까지 한 파일로 나간다
@@ -184,14 +300,24 @@ const scenes = {
   },
   async '진행 관리판'() {
     // 받는 사람 둘이 자기 진행을 파일로 보낸다
-    const p = await open(), day = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }; await p.click('[data-doc=ex-onboard] .face'); await p.click('text=내보내기'); const html = await download(p, () => p.click('[data-out=html]'));
-    const send = async (name, start, tasks, why) => { const v = await open('file://' + html.file); await v.fill('#run-name', name); await v.fill('#run-start', start); await v.waitForTimeout(350); await v.click('#toc-pass'); for (let i = 0; i < tasks; i++) await v.locator('.tasks label').nth(i).click(); if (why) { await v.click('text=여기서 막혔어요'); await v.fill('.stuck textarea', why); await v.click('text=적어 두기'); await count(v, '.nd.is-stuck', 1); } await v.click('.toc-acts >> text=진행 보내기'); assert.equal(await v.isChecked('#send-times'), false); const pre = await v.textContent('.preview'); assert.ok(pre.includes(name) && (!why || pre.includes(why))); if (why) await shot(v, 'send'); const f = await download(v, () => v.click('dialog >> text=파일로 저장')); assert.equal(f.name, `${name} 신입사원 첫 주 할 일.hnrun`); assert.ok(!f.text.includes('신분증')); return { v, f }; };
+    // 관리판은 정오, 수신자 시계는 한 시간 빠르다. 재반입과 역순 반입은 시각 보정 뒤에도 구별한다.
+    const p = await open(), today = new Date();
+    today.setHours(12, 0, 0, 0);
+    await p.clock.install({ time: today });
+    const day = (n) => { const d = new Date(today); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }; await p.click('[data-doc=ex-onboard] .face'); await p.click('text=내보내기'); const html = await download(p, () => p.click('[data-out=html]'));
+    const send = async (name, start, tasks, why) => { const v = await open('file://' + html.file); await v.clock.install({ time: new Date(today.getTime() + 3600000) }); await v.fill('#run-name', name); await v.fill('#run-start', start); await v.waitForTimeout(350); await v.click('#toc-pass'); for (let i = 0; i < tasks; i++) await v.locator('.tasks label').nth(i).click(); if (why) { await v.click('text=여기서 막혔어요'); await v.fill('.stuck textarea', why); await v.click('text=적어 두기'); await count(v, '.nd.is-stuck', 1); } await v.click('.toc-acts >> text=진행 보내기'); assert.equal(await v.isChecked('#send-times'), false); const pre = await v.textContent('.preview'); assert.ok(pre.includes(name) && (!why || pre.includes(why))); if (why) await shot(v, 'send'); const f = await download(v, () => v.click('dialog >> text=파일로 저장')); assert.equal(f.name, `${name} 신입사원 첫 주 할 일.hnrun`); assert.ok(!f.text.includes('신분증')); return { v, f }; };
     const a = await send('가온', day(-3), 1, '=출입증 사진을, 다시 찍어야 해요'), b = await send('나래', day(0), 2); await b.v.click('.toc-acts >> text=달력에 넣기'); clean(b.v);
     const ics = await download(b.v, () => b.v.click('.toc-acts >> text=달력에 넣기')); assert.equal(ics.name, '신입사원 첫 주 할 일.ics'); assert.ok(ics.text.includes('DTSTART;VALUE=DATE:' + day(0).replaceAll('-', '')));
     // 관리하는 사람이 한꺼번에 읽는다. 깨진 파일이 섞여도 나머지는 들어간다
     await p.click('.logo'); await p.click('.home-tools >> text=진행 관리'); await count(p, '.none-yet', 1); const broken = join(tmp, '깨진.hnrun'); writeFileSync(broken, '{"format":'); const stranger = join(tmp, '모름.hnrun'); writeFileSync(stranger, JSON.stringify({ format: 'hacknyang-progress', v: 1, doc: { id: 'zzz', title: '없는 흐름' }, run: { id: 'q', name: '모르는 이' } }));
     const read = async (files) => { const [c] = await Promise.all([p.waitForEvent('filechooser'), p.click('text=진행 파일 읽기')]); await c.setFiles(files); await p.waitForSelector('dialog .people'); const s = await p.textContent('dialog .people'); await p.keyboard.press('Escape'); await count(p, 'dialog', 0); return s; }; let s = await read([a.f.file, broken, b.f.file, stranger]); assert.equal(s.match(/새로 넣었습니다/g).length, 2); assert.match(s, /읽을 수 없습니다/); assert.match(s, /이 흐름이 이 컴퓨터에 없습니다/);
     await count(p, '.track tbody tr', 2); const row = (n) => p.locator('.track tbody tr', { hasText: n }); assert.match(await row('가온').textContent(), /1개.*늦음.*다시 찍어야/); assert.match(await row('나래').textContent(), /2개.*오늘 \d+개/); assert.equal(await p.locator('.track tbody tr').first().locator('th .link').textContent(), '가온', '급한 사람이 위에 온다'); await shot(p, 'track');
+    await p.fill('.track input.search', '다시 찍어야');
+    await count(p, '.track tbody tr', 1);
+    await p.click('.why-list .link');
+    await p.waitForSelector('.pane h2:has-text("출입증")');
+    assert.match(await p.inputValue('.stuck textarea'), /다시 찍어야/);
+    await p.goBack(); await p.waitForSelector('.track tbody tr');
     // 다시 읽으면 겹치지 않고, 새 진행으로 바뀐다
     assert.match(await read([a.f.file]), /이미 읽은 파일/); await a.v.locator('.tasks label').nth(1).click(); await a.v.click('text=풀렸어요'); await a.v.click('.toc-acts >> text=진행 보내기'); const a2 = await download(a.v, () => a.v.click('dialog >> text=파일로 저장')); clean(a.v); assert.match(await read([a2.file]), /새 내용으로/); assert.match(await read([a.f.file]), /더 새로운 기록/); await count(p, '.track tbody tr', 2); assert.ok(!/다시 찍어야/.test(await row('가온').textContent()));
     await p.click('.tabs >> text=늦음'); await count(p, '.track tbody tr', 1); await p.click('.tabs >> text=모두'); await row('나래').locator('input[type=date]').fill(day(-10)); await p.waitForFunction(() => [...document.querySelectorAll('.track tbody tr')].every((r) => /늦음/.test(r.textContent)));
@@ -221,12 +347,18 @@ const scenes = {
   },
   async '마크다운과 변수'() {
     const p = await open(), f = join(tmp, '설치.md'); writeFileSync(f, '# {{제품}} 설치\n\n설치하는 법입니다.\n\n## 준비\n\n{{제품}} {{버전}}을 받습니다.\n\n- [ ] 자리 정하기 D-1\n\n![그림](a.png)\n\n## 잘 켜졌나요?\n\n- 예: 마무리\n- 아니요: 준비\n\n## 마무리\n\n끝입니다.\n'); const [c] = await Promise.all([p.waitForEvent('filechooser'), p.click('text=파일 열기')]); await c.setFiles(f); await p.waitForSelector('dialog >> text=그림 1개'); await p.keyboard.press('Escape'); await count(p, '.editor .nd', 3); await count(p, '.ln', 3);
-    await p.click('.vars >> text=제품 값 넣기'); await p.keyboard.type('가나 서버'); await p.click('.vars >> text=버전 값 넣기'); await p.keyboard.type('2.0'); await p.fill('#vn-0', '제품 이름'); await p.keyboard.press('Tab'); await settle(p); const d = await saved(p); assert.equal(d.title, '{{제품 이름}} 설치'); assert.equal(d.v, 3); await shot(p, 'vars'); await p.click('.seg >> text=보기'); await p.waitForSelector('.reader'); assert.equal(await p.textContent('.intro h1'), '가나 서버 설치'); await nd(p, '준비').click(); assert.match(await p.textContent('.pane'), /가나 서버 2\.0을 받습니다/); clean(p);
+    await p.click('.vars >> text=제품 값 넣기'); await p.keyboard.type('가나 서버'); await p.click('.vars >> text=버전 값 넣기'); await p.keyboard.type('2.0'); await p.fill('#vn-0', '제품 이름'); await p.keyboard.press('Tab'); await settle(p); const d = await saved(p); assert.equal(d.title, '{{제품 이름}} 설치'); assert.equal(d.v, 3); await shot(p, 'vars');
+    await nd(p, '준비').click();
+    assert.match(await p.textContent('.instruction-preview'), /가나 서버 2\.0을 받습니다/);
+    assert.match(await p.inputValue('textarea.auto'), /{{제품 이름}}/);
+    await p.click('.seg >> text=보기');
+    await p.waitForSelector('.reader');
+    await p.keyboard.press('Escape'); assert.equal(await p.textContent('.intro h1'), '가나 서버 설치'); await nd(p, '준비').click(); assert.match(await p.textContent('.pane'), /가나 서버 2\.0을 받습니다/); clean(p);
   },
   async '견본 고르기'() {
     const p = await open(); await p.click('text=견본 33개 모두 보기'); await count(p, '[data-sample]', 33); assert.equal(await p.textContent('.smp-look h2'), '신입사원 첫 주 할 일'); await noOverflow(p, '견본'); await shot(p, 'samples');
     await p.click('.smp-tools >> text=계정과 보안'); await count(p, '[data-sample]', 6); await p.fill('.smp-tools input', '72시간'); await p.waitForTimeout(80); const n = await p.locator('[data-sample]').count(); assert.ok(n >= 2 && n < 6, String(n)); await p.click('[data-sample=wk-lost]'); assert.match(await p.textContent('.smp-look'), /확인한 날짜2026-12-24/); assert.match(await p.textContent('.smp-look .dots'), /혼자 찾는다/); await p.fill('.smp-tools input', '없는낱말'); await count(p, '[data-sample]', 0); assert.match(await p.textContent('.smp .say'), /맞는 견본이 없습니다/);
-    await p.fill('.smp-tools input', ''); await p.click('.smp-tools >> text=제품 안내'); await count(p, '[data-sample]', 13); await p.click('[data-sample=hn-tac]'); assert.match(await p.textContent('.smp-facts'), /1\.2\.1.*Terminal-Access-Center-TAC/); await shot(p, 'samples-product');
+    await p.fill('.smp-tools input', ''); await p.click('.smp-tools >> text=제품 안내'); await count(p, '[data-sample]', 13); await p.click('[data-sample=hn-tac]'); assert.match(await p.textContent('.smp-facts'), /1\.7\.1.*Terminal-Access-Center-TAC/); await shot(p, 'samples-product');
     await p.click('text=열어서 읽기'); await p.waitForSelector('.reader'); await p.goBack(); await p.waitForSelector('.smp'); assert.equal(await p.textContent('.smp-look h2'), 'TAC 설치부터 지우기까지'); await p.click('text=가져와서 고치기'); await p.waitForSelector('.editor'); assert.equal((await saved(p)).title, 'TAC 설치부터 지우기까지'); clean(p);
     const q = await open(APP, { w: 360, h: 740 }); await q.click('text=견본 33개 모두 보기'); await noOverflow(q, '견본 360'); await q.click('[data-sample=wk-patch]'); await q.waitForSelector('.smp.open'); assert.ok(!(await q.isVisible('.smp-left'))); await noOverflow(q, '미리 보기 360'); await shot(q, 'samples-360'); await q.click('text=견본 목록으로'); assert.ok(await q.isVisible('.smp-left')); clean(q);
   },
@@ -317,10 +449,12 @@ const scenes = {
     await v.click('.toc-btn'); await v.waitForSelector('.toc-on'); await shot(v, 'recv-toc-360'); const b = await v.locator('.pane .tasks label').first().boundingBox(); await v.mouse.click(350, b.y + b.height / 2); await count(v, '.toc-on', 0); assert.equal(await v.locator('.pane .tasks input:checked').count(), 0); await v.click('.toc-btn'); await v.click('.toc-shut button'); await count(v, '.toc-on', 0); await v.click('.toc-btn'); await v.keyboard.press('Escape'); await count(v, '.toc-on', 0);
     await v.locator('.pane .tasks input').first().check(); await v.click('.stuck button'); await v.fill('.stuck textarea', '안내 데스크에 아무도 없음'); await v.click('.stuck .btn'); await v.waitForSelector('text=아직 담당자에게 가지 않았습니다'); await noOverflow(v, '막힘 360'); await shot(v, 'recv-stuck-360'); clean(v);
     // 같은 브라우저에서 프로그램을 켜도 받은 파일의 진행은 그대로다
-    const q = await open(APP, { ctx: v.context() }); await q.waitForSelector('.home'); await q.reload(); await q.waitForSelector('.home'); await v.reload(); assert.equal(await v.inputValue('#me-name'), '박세나'); await v.waitForSelector('text=이어서 하기'); clean(v);
+    const q = await open(APP, { ctx: v.context() }); await q.waitForSelector('.home'); await q.reload(); await q.waitForSelector('.home'); await v.reload(); assert.equal(await v.inputValue('#me-name'), '박세나'); await v.click('text=막힌 단계로 돌아가기');
+    assert.equal(await v.inputValue('.stuck textarea'), '안내 데스크에 아무도 없음');
+    await count(v, '.pane .tasks input:checked', 1); clean(v);
   },
   async '지우고 되돌리기'() {
-    const p = await open(); await copyOf(p, 'ex-onboard'); await settle(p); await p.click('.seg >> text=보기'); await nd(p, '출입증 받기').click(); await p.locator('.pane input[type=checkbox]').first().check(); await p.click('.logo'); await settle(p); const runs = JSON.stringify(await table(p, 'runs')); assert.equal((await table(p, 'safes')).length, 1, '첫 저장 뒤에 백업이 있다');
+    const p = await open(); await copyOf(p, 'ex-onboard'); await settle(p); await p.click('.seg >> text=보기'); await p.waitForSelector('.reader .nd'); await nd(p, '출입증 받기').click(); await p.locator('.pane input[type=checkbox]').first().check(); await p.click('.logo'); await settle(p); const runs = JSON.stringify(await table(p, 'runs')); assert.equal((await table(p, 'safes')).length, 1, '첫 저장 뒤에 백업이 있다');
     await p.click('.acts.mine [aria-label$="지우기"]'); await p.click('dialog .danger'); await count(p, '.acts.mine', 0); assert.equal((await table(p, 'docs')).length, 0); await p.click('.toast button'); await count(p, '.acts.mine', 1); assert.equal(JSON.stringify(await table(p, 'runs')), runs); await p.reload(); await count(p, '.acts.mine', 1);
     // 되돌리기를 놓쳐도 백업에서 되살린다
     await p.click('.acts.mine [aria-label$="지우기"]'); await p.click('dialog .danger'); await count(p, '.acts.mine', 0); await p.click('.home-tools >> text=백업과 되살리기'); await p.click('.baks button'); await p.click('dialog .btn.main'); await count(p, '.acts.mine', 1); assert.equal((await table(p, 'runs'))[0].runs.length, 1); clean(p);
@@ -330,7 +464,19 @@ const scenes = {
       const c = await browser.newContext({ viewport: { width: w, height: h }, reducedMotion: 'reduce', acceptDownloads: true }); await c.addInitScript(() => { try { localStorage.setItem('hnflow.look', JSON.stringify({ theme: 'light', size: 's', lang: 'en' })); } catch { /* 빈 화면 */ } });
       const p = await open(APP, { ctx: c }), look = async (name) => { await p.waitForTimeout(120); const left = await p.evaluate(() => { const own = '.nd,.tag,.area,.toc,.flow,.smp,.smps,[data-doc],canvas,.fonts,[lang=ko]', out = new Set(), ko = /[가-힣]/; for (const e of document.querySelectorAll('body *')) { if (e.closest(own) || !e.checkVisibility() || /SCRIPT|STYLE/.test(e.tagName)) continue; for (const k of ['title', 'aria-label', 'placeholder']) { const v = e.getAttribute(k); if (v && ko.test(v)) out.add(k + '=' + v); } for (const t of e.childNodes) if (t.nodeType === 3 && ko.test(t.data)) out.add(e.className + ': ' + t.data.slice(0, 60)); } return [...out]; }); await noOverflow(p, `영어 ${name} ${w}`); await shot(p, `en-${w}-${name}`); seen.push(...left.map((x) => `${name}: ${x}`)); }, seen = [];
       const doc = flowOf(); await look('home'); await openDoc(p, doc); await look('read'); await p.click('.seg button >> nth=1'); await p.waitForSelector('.editor'); await look('edit'); await p.evaluate(() => document.querySelector('.nd').focus()); await p.keyboard.press('Enter'); await p.waitForSelector('#n-title'); await look('node');
-      await p.goto(APP + '#track'); await p.reload(); await p.waitForSelector('#app > *'); await look('track'); await p.goto(APP + '#samples'); await p.reload(); await p.waitForSelector('#app > *'); await look('samples'); await p.goto(APP + '#'); await p.reload(); await p.waitForSelector('.home');
+      await p.click('.adds button:has-text("Instructions")');
+      await p.fill('textarea.auto', '**Start here**');
+      await look('preview');
+      await p.click('.bar [aria-label="Export"], .bar button.main');
+      await p.click('[data-out=guide]');
+      await p.click('[data-guide=list]');
+      await p.waitForSelector('.c-row'); await look('list');
+      await p.keyboard.press('Escape');
+      for (const [route, selector] of [['track', '.track'], ['samples', '.smp'], ['', '.home']]) {
+        await p.goto(APP + '#' + route); await p.waitForSelector(selector);
+        await p.reload(); await p.waitForSelector(selector);
+        if (route) await look(route);
+      }
       for (const [i, n] of ['', 'find', 'backup', 'look'].entries()) if (n) { await p.locator('.home-tools button').nth(i).click(); await p.waitForSelector('dialog[open]'); await look(n); await p.keyboard.press('Escape'); await count(p, 'dialog[open]', 0); }
       assert.deepEqual(seen, []); clean(p); await c.close();
     }
@@ -405,10 +551,20 @@ const scenes = {
 
 const only = (process.env.BROWSER || 'chromium') !== 'chromium' ? '가벼움' : ''; if (only) console.log(`건너뜀: ${only} (재는 도구가 Chromium 에만 있다)`);
 const want = process.argv.slice(2), run = Object.entries(scenes).filter(([n]) => n !== only && (!want.length || want.some((x) => n.includes(x))));
-const one = async ([n, f]) => { try { await f(); return [n]; } catch (e) { return [n, e]; } };
+// 병렬 장면끼리 창을 공유하지 않는다. 장면이 끝나면 그 장면의 프로필부터 닫는다.
+const one = ([n, f]) => sceneContexts.run(new Set(), async () => {
+  try {
+    await f();
+    return [n];
+  } catch (e) {
+    return [n, e];
+  } finally {
+    await Promise.all([...sceneContexts.getStore()].map((c) => c.close()));
+  }
+});
 const warm = await browser.newPage(); await warm.goto(APP, { timeout: 60000 }); await warm.close(); // 브라우저가 처음 켜질 때의 느림을 첫 장면이 떠안지 않게 한다
 const t0 = Date.now(), todo = run.filter(([n]) => n !== '가벼움'), res = Array(todo.length); let next = 0;
-await Promise.all(Array.from({ length: +process.env.AT_ONCE || todo.length }, async () => { for (let i; (i = next++) < todo.length;) res[i] = await one(todo[i]); })); for (const r of run.filter(([n]) => n === '가벼움')) res.push(await one(r)); // 재는 장면은 혼자 돌린다
+await Promise.all(Array.from({ length: +process.env.AT_ONCE || (process.env.BROWSER === 'firefox' ? 1 : 4) }, async () => { for (let i; (i = next++) < todo.length;) res[i] = await one(todo[i]); })); for (const r of run.filter(([n]) => n === '가벼움')) res.push(await one(r)); // 재는 장면은 혼자 돌린다
 await browser.close(); let bad = 0;
 for (const [n, e] of res) { if (e) bad++; console.log((e ? 'FAIL ' : 'ok   ') + n + (e ? '\n     ' + String(e.stack || e).split('\n').slice(0, 9).join('\n     ') : '')); }
 console.log(`${res.length - bad} / ${res.length} 통과, ${((Date.now() - t0) / 1000).toFixed(1)}초`); process.exit(bad ? 1 : 0);

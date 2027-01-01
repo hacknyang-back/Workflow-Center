@@ -1,0 +1,32 @@
+.modal.labdialog{width:min(1640px,98vw);max-width:98vw;height:95dvh;background:var(--card)}
+.labdialog .modal-body{padding:10px 18px 18px;display:flex}
+.labwrap,.labside,.labfield,.beat{display:flex;flex-direction:column;gap:10px;min-width:0;overflow-wrap:anywhere}
+.labwrap{flex:1}.labrow,.labstart{display:flex;align-items:center;flex-wrap:wrap;gap:7px}
+.labrow>*{max-width:100%;min-width:0}.labrow select{max-width:min(19em,100%)}
+.labrow .labfield{flex:1}.labgrid{min-height:0;flex:1;display:grid;grid-template-columns:minmax(0,1fr) minmax(330px,29%);border:1px solid var(--hair);border-radius:14px;overflow:hidden}
+.labgrid>.labside{position:relative}.labside{padding:16px;overflow:auto;background:var(--card)}.labside>*{flex:none}.labside p,.labside h2,.labside h3{margin:0;white-space:pre-wrap}
+.labside button.link{display:block;white-space:normal;overflow-wrap:anywhere;text-align:left}
+.labside summary,.labfield span{font-weight:650;color:var(--teal-t);cursor:pointer}
+.labfield{gap:4px}.labfield span{font-size:.92em}.labfield textarea{resize:vertical;min-height:3.7em}
+.labfield input:not([type]),.labfield input[type=number]{border:1px solid var(--edge);padding:8px 10px;border-radius:7px;color:inherit;background:var(--card)}
+.labfield input,.labfield textarea,.labfield select,.labside select{min-width:0;max-width:100%;width:100%}
+.beat{background:var(--faint);padding:10px 12px;border-left:4px solid var(--hair);border-radius:6px}
+.beat.active{background:var(--teal-l);border-color:var(--teal)}
+.labcanvas{min-height:0}.architecture{display:block;width:100%;height:100%;min-height:180px;background:radial-gradient(var(--dots) 1px,transparent 1px) 0 0/18px 18px var(--bg);color:var(--ink)}
+.labside .architecture,.modal-body>.architecture{height:34vh}
+.architecture g{cursor:pointer;fill:currentColor;touch-action:none;user-select:none}
+.architecture rect{fill:var(--card);stroke:var(--line);stroke-width:2}
+.architecture .boundary{fill:var(--teal-l);stroke:var(--teal-t);stroke-dasharray:8 5}
+.architecture .shaft,.architecture .bridge{fill:none;stroke:currentColor;stroke-width:2.4}
+.architecture .bridge{stroke:var(--bg);stroke-width:10}
+.architecture text{text-anchor:middle;font-size:14px}.architecture .partname{font-weight:750;font-size:16px}
+.architecture .wiretext{paint-order:stroke;stroke:var(--bg);stroke-width:5;stroke-linejoin:round;font-size:13px}
+.architecture .quiet{opacity:.42}.architecture .hot,.architecture g:hover,.architecture g:focus{opacity:1;color:var(--teal-t)}
+.architecture .hot rect,.architecture g:focus rect,.architecture g:hover rect,.architecture .hot .shaft{stroke:currentColor;stroke-width:4}
+.architecture .fail{color:var(--red-t)}.architecture .fail rect{stroke-dasharray:8 3}
+.labstart{margin:0 0 16px;padding:12px;background:var(--teal-l);border-radius:12px}.labstart .btn{white-space:normal;text-align:left}
+.labstart b{margin-right:10px}.labstart .btn span{overflow-wrap:anywhere}
+.labimage{display:block;max-width:100%;max-height:45vh;object-fit:contain}
+@media(max-width:850px){.labdialog .modal-body{padding:9px;display:block}.labgrid{display:flex;flex-direction:column-reverse;overflow:visible}.labcanvas,.labgrid>.architecture{height:45vh;flex:none}.labside{padding:10px}.labwrap>.labrow:last-child{position:sticky;bottom:0;background:var(--card);padding:5px}.labwrap>.labrow .btn{padding:6px 9px}.labdialog .modal-head{padding:6px 9px}.labdialog .modal-head h2{overflow-wrap:anywhere}}
+@media(max-width:850px) and (max-height:620px){.labwrap>.labrow:last-child{position:static}.labdialog .modal-head h2{font-size:1em}}
+@media(forced-colors:active){.architecture g{fill:CanvasText}.architecture rect{fill:Canvas;stroke:CanvasText}.architecture .hot rect,.architecture .hot .shaft{stroke:Highlight}.architecture .quiet{opacity:1}}

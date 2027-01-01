@@ -1,8 +1,9 @@
 // 이 컴퓨터에 저장하기. 흐름, 진행 기록, 판 기록, 자동 백업을 IndexedDB 에 둔다.
 // 이름이 바뀌어도 자료를 잃지 않게 저장소 이름에는 제품 이름을 넣지 않는다.
 // 0.2.0 은 흐름을 localStorage 에 두었다. 켤 때 한 번 옮기고, 제대로 옮겨졌는지 읽어 본 뒤에만 옛것을 지운다.
-import { normalize, normalizeRun, flowsOf, stamp, uid } from './model.js';
+import { normalize, normalizeRun, sameEdition, flowsOf, stamp, uid } from './model.js';
 import { resolve } from './vars.js';
+import { receiptOrder } from './runfile.js';
 
 const P = 'hnflow.', DB = 'hnflow-docs', STORES = ['docs', 'heads', 'runs', 'olds', 'safes'];
 let ls = null; try { const k = P + 'probe'; localStorage.setItem(k, '1'); localStorage.removeItem(k); ls = localStorage; } catch { /* 저장할 수 없는 곳 */ }
@@ -119,7 +120,7 @@ async function makeRoom() {
 }
 
 // ── 진행 기록 ──
-export async function loadRuns(doc, subs = null) { const r = await tx(['runs'], 'readonly', (s) => s('runs').get(doc.id)); return Array.isArray(r?.runs) ? r.runs.map((x) => normalizeRun(x, doc, subs)).sort((a, b) => (b.edited || '').localeCompare(a.edited || '')) : []; }
+export async function loadRuns(doc, subs = null) { const r = await tx(['runs'], 'readonly', (s) => s('runs').get(doc.id)); return Array.isArray(r?.runs) ? r.runs.filter(x=>sameEdition(x,doc,subs)).map((x) => normalizeRun(x, doc, subs)).sort((a, b) => (b.edited || '').localeCompare(a.edited || '')) : []; }
 export const rawRuns = () => tx(['runs'], 'readonly', (s) => s('runs').all());
 // 저장된 기록을 꺼내 그 자리에서 고친다. 두 창에서 서로 다른 할 일을 체크해도 둘 다 남는다.
 export async function changeRun(docId, run, fn = null) {
@@ -135,8 +136,12 @@ function fillIn(next, old) { for (const [p, o] of [[next, old], ...Object.entrie
 // 받은 진행을 넣는다. 같은 사람의 기록(run.id)이 있으면 더 새것만 받아들인다.
 export async function putRun(docId, run, max = 500) {
   const out = await tx(['runs'], 'readwrite', async (s) => {
-    const rec = (await s('runs').get(docId)) || { id: docId, runs: [] }, same = rec.runs.findIndex((r) => r.id === run.id), at = same >= 0 ? same : rec.runs.findIndex((r) => run.name && r.name === run.name && r.sent && r.sent < HAND && !lacks(r, run)), old = rec.runs[at]; // 관리하는 사람이 이름만 넣어 둔 줄이 있으면 거기에 넣는다
-    if (old?.sent && old.sent === run.sent) return 'same'; if (old?.sent > run.sent || (old && !old.sent && (old.edited || '') > run.sent && lacks(old, run))) return 'older'; if (!old && rec.runs.length >= max) return 'full';
+    const rec = (await s('runs').get(docId)) || { id: docId, runs: [] }, same = rec.runs.findIndex((r) => r.id === run.id), at = same >= 0 ? same : rec.runs.findIndex((r) => run.name && r.edition===run.edition && r.name === run.name && r.sent && r.sent < HAND && !lacks(r, run)), old = rec.runs[at]; // 관리하는 사람이 이름만 넣어 둔 줄이 있으면 거기에 넣는다
+    if(old && old.edition!==run.edition)return 'otherEdition';
+    const order = receiptOrder(old, run);
+    if (order) return order;
+    if (old && !old.sent && (old.edited || '') > run.sent && lacks(old, run)) return 'older';
+    if (!old && rec.runs.length >= max) return 'full';
     const next = { ...structuredClone(run), edited: new Date().toISOString() }; if (old) { fillIn(next, old); if (!next.name) next.name = old.name || ''; if (!next.start) next.start = old.start || ''; rec.runs[at] = next; } else rec.runs.push(next); await s('runs').put(rec); return old ? 'newer' : 'new';
   }); tell('runs', docId); return out;
 }

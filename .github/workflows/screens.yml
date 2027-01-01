@@ -30,6 +30,13 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo sysctl -qw kernel.apparmor_restrict_unprivileged_userns=0
       - run: node tests/e2e/run.mjs
+      - name: 수업 작성, 학생 사본, 회신과 출력 확인
+        if: matrix.browser == 'chromium'
+        run: |
+          node tests/e2e/author.mjs
+          node tests/e2e/delivery.mjs
+          node tests/e2e/classroom.mjs
+          node tests/e2e/offline.mjs
   soak:
     if: github.event_name == 'workflow_dispatch' && inputs.soak != '0'
     runs-on: ubuntu-latest

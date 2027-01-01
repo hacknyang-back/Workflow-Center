@@ -1,6 +1,7 @@
 // 판 기록: 예전 판을 보고, 두 판의 차이를 그림으로 견주고, 되돌린다
 import { h, put, btn, iconBtn, confirmBox, modal, toast } from './dom.js';
 import { Board, zoomBar } from './board.js';
+import { structureDiff } from './structure.js';
 import { diffDocs, mergeDocs } from './diff.js';
 import { resolve } from './vars.js';
 import { shortDay } from './model.js';
@@ -17,7 +18,8 @@ export class Compare {
   at(id) { this.board.setSel({ nodes: [id] }); this.board.reveal(id, { min: 0.6 }); for (const b of this.list.querySelectorAll('[data-node]')) { const on = b.dataset.node === id; b.classList.toggle('on', on); if (on) b.scrollIntoView({ block: 'nearest' }); } }
   show(a, b) {
     a = resolve(a); b = resolve(b); const d = diffDocs(a, b), m = mergeDocs(a, b, d), first = !this.shown; this.shown = true; this.board.setDoc(m.doc); this.board.setNotes(new Map([...m.nodes].map(([id, k]) => [id, { cls: 'is-' + k, text: t('diff.' + k) }]))); this.board.setEdgeNotes(m.edges); this.board.setSel({}); if (first) this.board.fit();
-    put(this.list, h('h2', null, t('diff.list')), d.same ? h('p.dim', null, t('diff.none')) : [d.list.length ? h('ul', null, d.list.map((c) => h('li', { class: 'is-' + c.kind }, h('span.chip', null, t('diff.' + c.kind)), h('span', null, c.node ? h('button.link', { type: 'button', 'data-node': c.node, onclick: () => this.at(c.node) }, c.title) : h('b', null, c.title), c.what && h('small', null, c.what))))) : h('p.dim', null, t('diff.nothing')), (d.moved > 0 || d.look > 0) && h('p.dim', null, [d.moved && t('diff.moved', { n: d.moved }), d.look && t('diff.look', { n: d.look })].filter(Boolean).join(' '))]);
+    const parts=structureDiff(a.structure,b.structure);
+    put(this.list, h('h2', null, t('diff.list')), parts.map(([k,name])=>h('p',null,t('diff.'+k)+' · '+name)), d.same && !parts.length ? h('p.dim', null, t('diff.none')) : [d.list.length ? h('ul', null, d.list.map((c) => h('li', { class: 'is-' + c.kind }, h('span.chip', null, t('diff.' + c.kind)), h('span', null, c.node ? h('button.link', { type: 'button', 'data-node': c.node, onclick: () => this.at(c.node) }, c.title) : h('b', null, c.title), c.what && h('small', null, c.what))))) : h('p.dim', null, t('diff.nothing')), (d.moved > 0 || d.look > 0) && h('p.dim', null, [d.moved && t('diff.moved', { n: d.moved }), d.look && t('diff.look', { n: d.look })].filter(Boolean).join(' '))]);
   }
 }
 export class History {

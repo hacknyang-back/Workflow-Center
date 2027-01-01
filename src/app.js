@@ -1,5 +1,9 @@
 // 만드는 사람이 쓰는 화면
 import './look.js';
+import { publication } from './publication.js';
+import { material } from './material.js';
+import { studio } from './studio.js';
+import { action, play } from './stage.js';
 import { h, btn, iconBtn, icon, modal, toast, menuBtn, confirmBox } from './dom.js';
 import { addWords, t } from './i18n.js';
 import { WORDS_APP } from './words-app.js';
@@ -15,7 +19,7 @@ import { sendBox, myCalendar } from './sendbox.js';
 import { findBox } from './find.js';
 import { settingsBox } from './settings.js';
 import { TEMPLATES, sample, isExample } from './examples/index.js';
-import { blankDoc, normalize, uid, review, mimeOf, extOf, flowsOf, usesNew, normalizeRun, PROGRESS, isUsed, blankRun } from './model.js';
+import { blankDoc, normalize, uid, isId, review, mimeOf, extOf, flowsOf, usesNew, sameEdition, normalizeRun, PROGRESS, isUsed, blankRun } from './model.js';
 import * as store from './store.js';
 import { toHtml, toPlain, packFiles, readJson, unpack, fileName, saveFile, saveError, gatherSubs } from './share.js';
 import { getFile, putFile, sweep, fileIds } from './files.js';
@@ -26,7 +30,6 @@ import { changesOf, diffDocs } from './diff.js';
 import { History, Compare, whenText } from './history.js';
 import { Guide } from './guide.js';
 import { toPng } from './paint.js';
-import { printRun } from './print.js';
 import { BACKUP, readBackup, autoBackup, listBackups, keepNow } from './backup.js';
 import { backupBox, pickBox } from './backupbox.js';
 
@@ -75,16 +78,32 @@ const app = {
   bar(doc, mode, at, extra = []) {
     const mine = !isExample(doc.id), seg = (k, name, ic, fn) => h('button', { type: 'button', 'aria-pressed': String(mode === k), onclick: fn }, icon(ic, 17), h('span', null, name));
     return h('header.bar', null, this.logo(), h('strong.dt', null, resolve(doc).title), extra[0], h('div.sp'), extra[1],
+      mode==='edit' ? action('studio',()=>studio(this.view),{class:'wide-only'}) : doc.structure && action('play',()=>this.deck(doc),{class:'wide-only'}),
       mine ? h('div.seg', { role: 'group', 'aria-label': t('bar.view') }, seg('read', t('bar.read'), 'page', () => mode !== 'read' && this.read(doc.id, at())), seg('edit', t('bar.edit'), 'pen', () => mode !== 'edit' && this.edit(doc.id, at()))) : btn(t('take'), { onclick: () => this.copy(doc) }, 'pen'),
       h('button.btn.wide-only', { type: 'button', onclick: () => this.present(doc, at()) }, icon('show', 18), h('span', null, t('show.name'))),
       btn(t('out'), { class: 'main', onclick: () => { this.view.flush?.(); this.exportBox(doc); } }, 'out'),
       menuBtn(t('more'), () => this.tools(doc, mode, at)));
   },
-  tools(doc, mode, at) { return [['show', t('show.name'), () => this.present(doc, at())], ['book', t('guide'), () => this.guide(doc)], !isExample(doc.id) && ['history', t('past'), () => this.past(doc.id)], ['table', t('track.of'), () => this.track(doc.id)], ['find', t('find'), () => this.find(), 'Ctrl+K'], ['look', t('look.title'), () => this.settings()]]; },
+  deck(doc) {
+    const view=this.view;
+    if(view instanceof Reader){view.stop();return play(view.doc,'',id=>view.go(id));}
+    return play(doc);
+  },
+  tools(doc, mode, at) { return [mode==='edit'&&['image',t('lab.import'),()=>material(this.view)],mode==='edit'&&['flow',t('lab.studio'),()=>studio(this.view)], doc.structure&&['show',t('lab.play'),()=>this.deck(doc)], ['show', t('show.name'), () => this.present(doc, at())], ['book', t('guide'), () => this.guide(doc)], !isExample(doc.id) && ['history', t('past'), () => this.past(doc.id)], ['table', t('track.of'), () => this.track(doc.id)], ['find', t('find'), () => this.find(), 'Ctrl+K'], ['look', t('look.title'), () => this.settings()]]; },
   settings() { settingsBox({ onLang: () => this.route() }); },
   find() { if (document.querySelector('.find-box')) return; findBox(async () => [...(await store.loadAll()).map(resolve), ...TEMPLATES], (id, node) => this.read(id, node)); },
-  async present(doc, at = null) { if (document.querySelector('.present')) return; const subs = await this.subsOf(doc); new Present(resolve(doc), { subs: new Map([...subs].map(([k, d]) => [k, resolve(d)])), at, onClose: (id) => { if (id && this.view instanceof Reader && this.view.doc.id === doc.id) this.view.go(id); } }); },
-  async guide(doc, kind) { if (document.querySelector('.guide-box')) return; this.view?.flush?.(); const subs = await this.subsOf(doc); new Guide(resolve(doc), { kind, subs: new Map([...subs].map(([k, d]) => [k, resolve(d)])) }); },
+  async present(doc, at = null) {
+    if (document.querySelector('.present')) return;
+    if (this.view instanceof Reader) {
+      const reader = this.view;
+      reader.stop();
+      return new Present(reader.doc, { subs: reader.subs, at: reader.cur,
+        onClose: (id) => { if (id && this.view === reader) reader.go(id, { record: false }); } });
+    }
+    const subs = await this.subsOf(doc);
+    new Present(resolve(doc), { subs: new Map([...subs].map(([k, d]) => [k, resolve(d)])), at });
+  },
+  async guide(doc, kind, run = null) { if (document.querySelector('.guide-box')) return; this.view?.flush?.(); const subs = await this.subsOf(doc); new Guide(resolve(doc), { kind, run, subs: new Map([...subs].map(([k, d]) => [k, resolve(d)])) }); },
   // ── 판 기록 ──
   async past(id) {
     const got = await this.load(() => store.loadDoc(id)); if (!got) return; if (!got.doc) return this.lost(got); const { doc } = got; this.hash('#past-' + id); document.title = resolve(doc).title;
@@ -100,7 +119,7 @@ const app = {
   async track(flow = '') { await this.load(async () => true); this.hash('#track'); document.title = t('track'); this.show((el) => new Track(el, this, { load: () => this.trackData() }, { flow }), h('header.bar', null, this.logo(), h('strong.dt', null, t('track')))); },
   async trackData() {
     const runs = new Map((await store.rawRuns()).map((r) => [r.id, r.runs])), docs = [...await store.loadAll(), ...TEMPLATES.filter((d) => runs.get(d.id)?.length)], out = [];
-    for (const d of docs) { const subs = await this.subsOf(d), look = resolve(d), kids = new Map([...subs].map(([k, x]) => [k, resolve(x)])); out.push({ doc: look, subs: kids, runs: (runs.get(d.id) || []).map((r) => normalizeRun(r, d, subs)) }); } return out;
+    for (const d of docs) { const subs = await this.subsOf(d), look = resolve(d), kids = new Map([...subs].map(([k, x]) => [k, resolve(x)])); out.push({ doc: look, subs: kids, archived:(runs.get(d.id)||[]).filter(r=>!sameEdition(r,d,subs)).length, runs: (runs.get(d.id) || []).filter(r=>sameEdition(r,d,subs)).map((r) => normalizeRun(r, d, subs)) }); } return out;
   },
   changeRun(id, run, fn) { return store.changeRun(id, run, fn).catch(() => this.full()); },
   dropRun(id, run) { return store.dropRun(id, run).catch(() => this.full()); },
@@ -112,9 +131,15 @@ const app = {
     if (this.view instanceof Track) await this.view.reload(); else await this.track(); readResult(out);
   },
   async takeRun(raw) {
-    const got = readRunFile(raw), doc = await this.get(got.id); if (!doc) return { name: text(raw.run.name), title: got.title, ok: false, msg: t('take.noflow') };
-    const subs = await this.subsOf(doc), run = normalizeRun({ ...raw.run, sent: got.sent }, doc, subs); run.sent = got.sent; if (typeof raw.run.id !== 'string') run.id = uid('r');
-    const twin = run.name && (await store.loadRuns(doc)).some((r) => r.name === run.name && r.id !== run.id), how = await store.putRun(doc.id, run); return { name: run.name || t('track.noname'), title: resolve(doc).title, ok: how === 'new' || how === 'newer', msg: [t('take.' + how), run.lost && t('take.lost', { n: run.lost }), how === 'new' && twin && t('take.twin')].filter(Boolean).join(' ') };
+    const got = readRunFile(raw); if (!isId(got.run.id)) throw Error(t('run.bad')); const doc = await this.get(got.id); if (!doc) return { name: text(raw.run.name), title: got.title, ok: false, msg: t('take.noflow') };
+    if(!doc.structure&&raw.run.edition==='legacy') delete raw.run.edition;
+    if ((doc.structure?.edition || raw.run.edition) && raw.run.edition !== doc.structure?.edition ||
+        !doc.structure && raw.doc.edited && doc.edited && raw.doc.edited!==doc.edited && Object.keys(raw.run.answers||{}).length)
+      return {name:'',title:got.title,ok:false,msg:t('lab.other')};
+    const subs = await this.subsOf(doc);
+    for(const [key,sub] of subs)if(raw.run.subs?.[key]&&raw.run.subs[key].edition!==sub.structure?.edition)return {name:'',title:got.title,ok:false,msg:t('lab.other')};
+    const run = normalizeRun({ ...raw.run, sent: got.sent, sourceSent: got.sourceSent }, doc, subs); run.sent = got.sent; if (typeof raw.run.id !== 'string') run.id = uid('r');
+    const twin = run.name && (await store.loadRuns(doc)).some((r) => r.name === run.name && r.id !== run.id), how = await store.putRun(doc.id, run); return { name: run.name || t('track.noname'), title: resolve(doc).title, ok: how === 'new' || how === 'newer', msg: [how==='otherEdition'?t('lab.other'):t('take.' + how), run.lost && t('take.lost', { n: run.lost }), how === 'new' && twin && t('take.twin')].filter(Boolean).join(' ') };
   },
 
   async read(id, at = null, runId = null, changes = null) {
@@ -147,7 +172,7 @@ const app = {
   async store(doc, rev = 0) { try { const r = await store.saveDoc(doc, rev); if (r.ok) firstBackup(); return !!r.ok; } catch { this.full(); return false; } },
   async create() { const d = blankDoc(); if (await this.store(d)) this.edit(d.id); },
   async adopt(doc) { if (await this.store(doc)) this.edit(doc.id); },
-  async copy(doc, open = true) { const c = normalize({ ...structuredClone(doc), id: uid('d'), title: open ? doc.title : doc.title.slice(0, 74) + ' ' + t('copy.of'), edited: new Date().toISOString() }); if (await this.store(c) && open) return this.edit(c.id); },
+  async copy(doc, open = true) { const c = normalize({ ...structuredClone(doc), id: uid('d'), title: open ? doc.title : doc.title.slice(0, 74) + ' ' + t('copy.of'), edited: new Date().toISOString() }); if(await this.store(c))return open?this.edit(c.id):c.id; },
 
   chooseFile() { const i = h('input', { type: 'file', accept: '.html,.htm,.hnflow,.hnrun,.hnback,.json,.txt,.md,.markdown', hidden: true, onchange: () => { if (i.files[0]) this.openFile(i.files[0]); i.remove(); } }); document.body.append(i); i.click(); },
   async openFile(file) { try { if (file.size > OPEN) throw new Error(t('bad.big')); await this.openText(await file.text(), file.name); } catch (e) { this.badFile(e); } },
@@ -185,7 +210,9 @@ const app = {
   async restore(got, ids, withRuns) {
     let n = 0, fail = 0, runs = 0; if (withRuns && await this.runsLost(got) && !(await this.keepFirst('bak.do', 'bak.nokeep', 'bak.do'))) return; const docs = [...got.docs.values()].filter((d) => ids.has(d.id)); try { await this.takeFiles(got.files, docs, true); } catch (e) { return this.badFile(e); }
     for (const d of docs) { if (isExample(d.id)) d.id = uid('d'); const now = await store.loadDoc(d.id); try { const ok = now.bad ? (await store.saveDoc(d, 0, { force: true })).ok : await this.replace(d); if (ok) n++; else fail++; } catch { fail++; } }
-    if (withRuns) for (const [id, l] of got.runs) { const doc = await this.get(id); if (!doc) continue; const subs = await this.subsOf(doc); runs += await store.mergeRuns(id, l.map((r) => normalizeRun(r, doc, subs))).catch(() => { fail++; return 0; }); }
+    if (withRuns) for (const [id, l] of got.runs) { const doc = await this.get(id); if (!doc) continue; const subs = await this.subsOf(doc); const matching=l.filter(r=>sameEdition(r,doc,subs));
+      fail+=l.length-matching.length;
+      runs += await store.mergeRuns(id, matching.map((r) => normalizeRun(r, doc, subs))).catch(() => { fail++; return 0; }); }
     await this.home(); toast(t(fail ? 'bak.part' : 'bak.done', { n, r: runs, f: fail }));
   },
   // 되돌릴 수 없는 일을 하기 앞에 백업을 남긴다. 남기지 못했으면 그렇다고 말하고 다시 묻는다
@@ -213,16 +240,28 @@ const app = {
     const withRun = h('input', { type: 'checkbox', id: 'with-run', onchange: () => { pick.hidden = !withRun.checked; } }), pick = h('select', { id: 'which-run', hidden: true, 'aria-label': t('out.whose') }, runs.map((r, i) => h('option', { value: String(i) }, r.name || t('run.noname', { n: i + 1 }))));
     const out = async (kind) => {
       try {
+        if(kind==='html'&&all.some(d=>d.structure))return student();
         const run = withRun.checked ? runs[+pick.value || 0] : null; let ok;
-        if (kind === 'guide') { dlg.close(); return this.guide(doc); } if (kind === 'print') { dlg.close(); return printRun(look, run || undefined); } // 켜지 않았으면 이름과 체크가 종이에도 나오지 않는다
+        if (kind === 'guide') { dlg.close(); return this.guide(doc, run ? 'list' : 'manual', run); }
         if (kind === 'png') ok = await saveFile(fileName(look.title, '.png'), await toPng(look));
         else { const files = await packFiles(all), html = kind === 'html', changes = chosen(), text = html ? toHtml(JSON.parse(document.getElementById('viewer-template').textContent), document.getElementById('fonts').textContent, doc, run, files, { subs, changes, title: look.title }) : JSON.stringify(toPlain(doc, run, files, { subs, changes }), null, 1); if (text.length > OPEN || new Blob([text]).size > OPEN) return toast(t('out.big')); ok = await saveFile(fileName(look.title, html ? '.html' : '.hnflow'), text, html ? 'text/html' : 'application/json'); if (ok) for (const d of all) if (!isExample(d.id)) await store.addOld(d, 'sent').catch(() => {}); }
         if (ok) { dlg.close(); toast(kind === 'png' ? t('out.done') : t(kind === 'html' ? 'out.sent' : 'out.saved', { n: fileName(look.title, kind === 'html' ? '.html' : '.hnflow') })); }
       } catch (e) { toast(saveError(e)); }
     };
     const way = (k, ic) => h('button', { type: 'button', 'data-out': k, onclick: () => out(k) }, icon(ic, 24), h('span', null, h('b', null, t('out.' + k)), h('small', null, t(`out.${k}.tip`))));
-    const dlg = modal(t('out'), [warns.length > 0 && h('div.warn', null, h('b', null, t('out.warn')), h('ul', null, warns.slice(0, 4).map((w) => h('li', null, w.msg)))),
-      h('div.outs', null, way('html', 'page'), way('file', 'pen'), way('png', 'image'), way('print', 'print'), way('guide', 'book')),
+    const student=()=>publication(doc,async (kind,copy,files,images)=>{
+      if(kind==='sheet'){dlg.close();new Guide(copy,{worksheet:true,images});return true;}
+      const edit=kind==='studentEdit';
+      if(edit)copy.id=uid('d');
+      const data=edit?JSON.stringify(toPlain(copy,null,files)):toHtml(JSON.parse(document.getElementById('viewer-template').textContent),document.getElementById('fonts').textContent,copy,null,files);
+      if(new Blob([data]).size>OPEN)throw Error(t('out.big'));
+      const ok=await saveFile(fileName(copy.title+'-'+kind,edit?'.hnflow':'.html'),data,edit?'application/json':'text/html');
+      if(ok){dlg.close();if(!isExample(doc.id))await store.addOld(doc,'sent').catch(()=>{});}
+      return ok;
+    });
+    const dlg = modal(t('out'), [h('div.labrow',null,action('student',student,{class:'main'}),action('key',()=>{dlg.close();this.guide(doc,'manual');}),action('checklist',()=>{dlg.close();this.guide(doc,'list',withRun.checked?runs[+pick.value||0]:null);}),doc.structure&&action('poster',()=>{dlg.close();this.guide(doc,'poster');})),
+      h('small.dim',null,t('lab.original')),doc.structure&&h('small.dim',null,t('lab.vfour')),warns.length > 0 && h('div.warn', null, h('b', null, t('out.warn')), h('ul', null, warns.slice(0, 4).map((w) => h('li', null, w.msg)))),
+      h('div.outs', null, way('html', 'page'), way('file', 'pen'), way('png', 'image'), way('guide', 'print')),
       sent.length > 0 && h('div.since-pick', null, h('label.ck', null, tell, h('span', null, t('out.since'), h('small', null, t('out.since.tip')), said)), base),
       subs.size > 0 && h('p.dim', null, t('out.subs', { n: subs.size })), usesNew(doc) && h('p.dim', null, t('out.new')),
       runs.length > 0 && h('label.ck', null, withRun, h('span', null, t('out.run'), h('small', null, t('out.run.tip')))), pick]); say();
@@ -263,5 +302,5 @@ const whole = async (g) => { if (!(g.parts >= 0)) return g.text; const out = [];
   if (given) await whole(given).then((x) => app.openText(x, given.name)).catch((e) => app.badFile(e));
   // 자료가 모두 사라졌는데 백업이 있으면 알려 준다
   if (!store.listHeads().length && app.view instanceof Home && (await listBackups()).length) app.view.hint();
-  await quietly(); app.tidyFiles().catch(() => {}); setInterval(() => { if (!app.saver?.busy) quietly(); }, 31 * 6e4);
+  await quietly(); app.tidyFiles().catch(() => {}); setInterval(() => { if (!document.hidden && !app.saver?.busy) quietly(); }, 31 * 6e4);
 })();

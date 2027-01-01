@@ -1,5 +1,6 @@
 // 화면의 문구: 만드는 화면에서만 쓰는 것. [한국어, 영어]
 export const WORDS_APP = {
+  'guide.poster':['한 장 구조도','One-page diagram'],
   // 위쪽 막대
   'home.go': ['처음 화면', 'Home'],
   'bar.view': ['화면', 'View'],
@@ -123,12 +124,10 @@ export const WORDS_APP = {
   'out.file.tip': ['다른 컴퓨터의 이 프로그램에서 열어 이어서 고칩니다. 백업으로도 씁니다.', 'Open it in this program on another computer to keep editing. Also works as a backup.'],
   'out.png': ['그림 한 장', 'One picture'],
   'out.png.tip': ['발표 자료나 문서에 붙일 흐름도 그림입니다.', 'A picture of the flow for slides or documents.'],
-  'out.print': ['종이로 뽑기', 'Print'],
-  'out.print.tip': ['단계와 할 일을 표로 뽑습니다.', 'Prints the steps and tasks as a table.'],
   'out.subs': ['하위 흐름도 {n}개가 함께 들어갑니다.', '{n} sub-flows are included.'],
   'out.new': ['이 버전보다 오래된 프로그램에서는 고칠 수 있는 파일이 열리지 않습니다. 받는 사람용 파일은 어디서나 열립니다.', 'Older versions of this program cannot open the editable file. The reader file opens anywhere.'],
   'out.run': ['이름과 체크 기록도 넣기', 'Include the name and progress'],
-  'out.run.tip': ['켜면 이름, 시작일, 끝낸 할 일과 그때, 막힌 까닭, 확인 문제에 고른 답이 함께 들어갑니다. 끄면 할 일만 들어갑니다. 종이로 뽑을 때도 같습니다.', 'When on, the name, start date, finished tasks and times, why stuck, and quiz answers are included. When off, only the tasks are. Printing follows this too.'],
+  'out.run.tip': ['파일에는 이름, 시작일, 완료 기록, 막힌 까닭과 답이 들어갑니다. 점검표에는 이름, 시작일, 고른 길과 체크만 표시됩니다.', 'Files include the name, start date, completion records, blockers and answers. Only the name, start date, chosen path and checks appear on the checklist.'],
   'out.whose': ['누구의 기록', 'Whose record'],
   'out.sent': ['"{n}" 파일로 내보냈습니다. 메일이나 메신저에 붙여 보내세요.', 'Exported as "{n}". Attach it to a mail or chat.'],
   'out.saved': ['"{n}" 파일로 내보냈습니다.', 'Exported as "{n}".'],
@@ -136,7 +135,6 @@ export const WORDS_APP = {
   'out.done': ['내보냈습니다.', 'Exported.'],
   'print.name': ['이름: {n}', 'Name: {n}'],
   'print.start': ['시작일: {d}', 'Start date: {d}'],
-  'print.cols': ['차례|단계|할 일|담당|기한|확인', 'No.|Step|Task|Owner|Due|Done'],
   // 고치는 화면
   'tool.step': ['할 일이나 안내 한 칸', 'One task or piece of guidance'],
   'tool.branch': ['조건에 따라 길이 나뉘는 곳', 'Where the path splits'],
@@ -268,7 +266,7 @@ export const WORDS_APP = {
   'ed.flow.gone': ['이어 둔 흐름도가 이 컴퓨터에 없습니다.', 'The linked flow is not on this computer.'],
   // 진행 관리판
   'track': ['진행 관리', 'Progress board'], 'track.of': ['이 흐름의 진행 관리', 'Progress of this flow'], 'track.lead': ['누가 어디까지 했는지, 늦은 일과 막힌 까닭을 한 표로 봅니다.', 'See who is where, what is overdue and why someone is stuck, in one table.'], 'track.read': ['진행 파일 읽기', 'Read progress files'], 'track.add': ['사람 추가', 'Add a person'], 'track.add.ok': ['추가', 'Add'], 'track.add.tip': ['시작일을 넣으면 D-3, D+7 같은 기한이 실제 날짜로 바뀝니다.', 'With a start date, due dates like D-3 and D+7 become real dates.'], 'track.which': ['따라갈 흐름', 'Flow to follow'],
-  'track.flow': ['흐름 고르기', 'Choose a flow'], 'track.allflows': ['모든 흐름', 'All flows'], 'track.state': ['상태로 거르기', 'Filter by state'], 'track.search': ['이름으로 찾기', 'Search by name'], 'track.csv': ['표로 내보내기 (CSV)', 'Export table (CSV)'], 'track.ics': ['마감 달력 내보내기', 'Export due dates'], 'track.ics.title': ['업무 흐름 마감', 'Workflow due dates'], 'track.note': ['서버 없이 파일로만 모읍니다. 받는 사람이 "진행 보내기"로 만든 파일을 여기에서 여러 개 한꺼번에 읽을 수 있습니다.', 'Everything is collected through files, without a server. Read the files that readers make with "Send progress", several at a time.'],
+  'track.flow': ['흐름 고르기', 'Choose a flow'], 'track.allflows': ['모든 흐름', 'All flows'], 'track.state': ['상태로 거르기', 'Filter by state'], 'track.search': ['이름, 현재 단계, 막힌 까닭', 'Name, current step or blocker'], 'track.csv': ['표로 내보내기 (CSV)', 'Export table (CSV)'], 'track.ics': ['마감 달력 내보내기', 'Export due dates'], 'track.ics.title': ['업무 흐름 마감', 'Workflow due dates'], 'track.note': ['서버 없이 파일로만 모읍니다. 받는 사람이 "진행 보내기"로 만든 파일을 여기에서 여러 개 한꺼번에 읽을 수 있습니다.', 'Everything is collected through files, without a server. Read the files that readers make with "Send progress", several at a time.'],
   'track.sum': ['{n}명. 늦은 일 {late}개, 오늘 할 일 {today}개, 막힌 사람 {stuck}명', '{n} people. {late} overdue, {today} due today, {stuck} stuck'], 'track.none': ['아직 진행이 없습니다', 'No progress yet'], 'track.none.tip': ['사람을 추가하거나, 받은 진행 파일을 읽어 주세요.', 'Add a person or read the progress files you received.'], 'track.nohit': ['해당하는 사람이 없습니다.', 'No one matches.'], 'track.cols': ['이름|시작일|진행|지금 할 칸|늦은 일|오늘 할 일|막힌 까닭|마지막 소식', 'Name|Start date|Progress|Now at|Overdue|Due today|Why stuck|Last update'], 'track.zero': ['없음', 'None'], 'track.noname': ['이름 없음', 'No name'], 'track.startof': ['{n} 시작일', 'Start date of {n}'], 'track.sent': ['{d}에 보냄', 'Sent {d}'], 'track.nostart': ['시작일이 없어 알 수 없음', 'Unknown without a start date'],
   'track.unsure': ['갈림길을 아직 고르지 않음', 'A decision is not made yet'],
   'track.local': ['이 컴퓨터의 기록', 'Kept on this computer'], 'track.del': ['{n} 줄 지우기', 'Remove {n}'], 'track.del.title': ['이 사람의 기록을 지울까요?', 'Remove this person?'], 'track.del.text': ['{n}의 "{d}" 진행이 이 컴퓨터에서 지워집니다. 받은 파일이 있으면 다시 읽을 수 있습니다.', 'The progress of {n} in "{d}" is removed from this computer. You can read the received file again.'],
@@ -281,7 +279,7 @@ export const WORDS_APP = {
   'past.keep': ['지금 판에 이름 붙여 남기기', 'Save a named version'], 'past.keep.ok': ['남기기', 'Save'], 'past.name': ['판 이름', 'Version name'], 'past.name.ph': ['예: 2027년 상반기 입사용', 'e.g. First half of 2027'], 'past.kept': ['판을 남겼습니다.', 'Version saved.'], 'past.apart': ['따로 하나 더 만들기', 'Open as a copy'], 'past.back.title': ['이 판으로 되돌릴까요?', 'Go back to this version?'], 'past.back.text': ['지금 모습도 판으로 남으니 다시 돌아올 수 있습니다.', 'The current version is saved too, so you can return to it.'], 'past.back.people': ['이 흐름에는 {n}명의 진행이 있습니다. 예전 판에 없는 칸의 체크와 막힌 까닭은 보이지 않게 됩니다.', 'This flow has {n} progress record[s]. Checks and notes on boxes that the older version lacks will not be shown.'],
   'past.done': ['예전 판으로 되돌렸습니다. 바로 앞의 모습도 판 기록에 있습니다.', 'Restored. The version before this is in the history too.'], 'past.drop': ['이 판 지우기', 'Delete this version'], 'past.drop.title': ['이 판을 지울까요?', 'Delete this version?'], 'past.drop.text': ['판만 지워지고 지금 흐름은 그대로입니다.', 'Only this version is deleted. The current flow stays.'], 'past.close': ['고치기로 돌아가기', 'Back to editing'],
   'same.title': ['"{n}"은(는) 이미 있습니다', '"{n}" is already here'], 'same.text': ['연 파일은 같은 흐름의 다른 판입니다. 아래에서 달라진 곳을 보고 고르세요. 새 판으로 바꿔도 지금 것은 판 기록에 남습니다.', 'The file is another version of the same flow. See what changed below, then choose. If you replace it, the current one stays in the version history.'], 'same.subs': ['새 판으로 바꾸면 이 하위 흐름도도 함께 바뀝니다', 'Replacing also changes these sub-flows'], 'same.subs.look': ['자리나 색만 다름', 'only places or colours differ'], 'same.over': ['새 판으로 바꾸기', 'Replace with the new version'], 'same.apart': ['따로 하나 더 두기', 'Keep both'], 'open.over': ['"{n}"을(를) 새 판으로 바꿨습니다.', '"{n}" was replaced with the new version.'],
-  'out.guide': ['안내서 만들기', 'Make a guide'], 'out.guide.tip': ['설치 안내서, 한 장 요약, 점검표를 종이와 PDF로 만듭니다.', 'A manual, a one-page summary or a checklist for paper and PDF.'], 'out.since': ['지난번과 달라진 것 알려 주기', 'Tell readers what changed'], 'out.since.tip': ['받는 사람이 처음 화면에서 봅니다. 고치기 전의 이름은 넣지 않지만, 없어진 칸의 제목은 들어갑니다.', 'Shown on the first screen. Earlier names are left out, but titles of removed boxes are included.'], 'out.since.base': ['언제 내보낸 것과 견줄까요', 'Compare with the export of'], 'out.since.n': ['달라진 곳 {n}개', '{n} change[s]'],
+  'out.guide': ['안내서 만들기 · 인쇄', 'Make a guide or print'], 'out.guide.tip': ['설치 안내서, 한 장 요약, 점검표를 종이와 PDF로 만듭니다.', 'A manual, a one-page summary or a checklist for paper and PDF.'], 'out.since': ['지난번과 달라진 것 알려 주기', 'Tell readers what changed'], 'out.since.tip': ['받는 사람이 처음 화면에서 봅니다. 고치기 전의 이름은 넣지 않지만, 없어진 칸의 제목은 들어갑니다.', 'Shown on the first screen. Earlier names are left out, but titles of removed boxes are included.'], 'out.since.base': ['언제 내보낸 것과 견줄까요', 'Compare with the export of'], 'out.since.n': ['달라진 곳 {n}개', '{n} change[s]'],
   // 안내서
   'guide': ['안내서 만들기', 'Make a guide'], 'guide.kinds': ['안내서 종류', 'Kind of guide'], 'guide.manual': ['설치 안내서', 'Manual'], 'guide.summary': ['한 장 요약', 'One-page summary'], 'guide.list': ['점검표', 'Checklist'], 'guide.label': ['안내서', 'Guide'], 'guide.seemore': ['(자세한 것은 안내서)', '(see the guide)'],
   'guide.name': ['문서 종류(표지에 적힘)', 'Kind of document (on the cover)'], 'guide.start': ['시작일', 'Start date'], 'guide.preview': ['미리 보기', 'Preview'], 'guide.print': ['인쇄 또는 PDF', 'Print or PDF'], 'guide.making': ['만드는 중입니다.', 'Working.'], 'guide.pages': ['{n}쪽', '{n} page[s]'], 'guide.page': ['{n}쪽', 'Page {n}'], 'guide.n': ['{n}', '{n}'], 'guide.goto': ['{n}쪽으로', 'go to page {n}'], 'guide.next': ['다음', 'Next'], 'guide.made': ['만든 날', 'Made on'], 'guide.whole': ['전체 그림', 'Whole picture'], 'guide.answers': ['확인 문제 답', 'Quiz answers'], 'guide.answers.at': ['답은 맨 뒤에 있습니다.', 'Answers are at the end.'], 'guide.file': ['붙은 파일: {n} ({s})', 'Attached file: {n} ({s})'], 'guide.more': ['외 {n}개', 'and {n} more'], 'guide.rest': ['자리가 모자라 뒤의 {n}칸은 뺐습니다. 설치 안내서에서 볼 수 있습니다.', '{n} more boxes did not fit. See the manual.'], 'guide.who': ['이름', 'Name'], 'guide.date': ['날짜', 'Date'], 'guide.sign': ['확인', 'Signature'],

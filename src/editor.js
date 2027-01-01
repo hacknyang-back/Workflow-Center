@@ -1,4 +1,7 @@
 // 흐름을 그리고 고치는 화면
+import { moveChoice } from './model.js';
+import { structure } from './structure.js';
+import { duties } from './exercise.js';
 import { h, put, btn, iconBtn, icon, pathIcon, rich, modal, toast, dropUndo } from './dom.js';
 import { Board, zoomBar } from './board.js';
 import { openPage, sizeText } from './blocks.js';
@@ -7,7 +10,7 @@ import { ICONS, iconName } from './icons.js';
 import { layout } from './layout.js';
 import { sizeOf } from './size.js';
 import { putFile, getFile, fileIds } from './files.js';
-import { usedVars, renameVar, varKey } from './vars.js';
+import { previewText, usedVars, renameVar, varKey } from './vars.js';
 import { copyText } from './blocks.js';
 import { KINDS, COLORS, MAX, kindName, colorName, blockName, FILE_TYPES, GRID, blankNode, blankBlock, link, removeNodes, cloneNodes, outs, review, uid, webUrl, isVideo, mimeOf, parseDue, dueLabel } from './model.js';
 
@@ -37,10 +40,15 @@ export class Editor {
 
   // ── 고치고 저장하기 ──
   // key 가 같고 잇달아 고치면(글자를 치는 동안) 한 번의 되돌리기로 묶는다. typing 이면 오른쪽 칸을 다시 그리지 않는다.
-  change(fn, { key = '', typing = false } = {}) {
+  change(fn, { key = '', typing = false, structureOnly=false } = {}) {
     const now = Date.now(), before = JSON.stringify(this.doc); if (fn() === false) return false;
     if (!key || key !== this.lastKey || now - this.lastAt > 1500) { this.undo.push(before); this.trim(); }
-    this.redo = []; dropUndo(); this.lastKey = key; this.lastAt = now; this.touched(); this.board.setDoc(this.doc); if (!typing) this.drawSide(); this.empty(); this.onState(); return true;
+    if(!this.doc.structure&&this.doc.nodes.some(n=>n.handoff||n.private||n.blocks.some(b=>b.literal||b.deferred||b.keys)))this.doc.structure=structure();
+    if (this.doc.structure) {
+      this.doc.structure.edition=uid('v');
+      for(const s of this.doc.structure.scenes)if(s.step&&!this.node(s.step))s.review=true;
+    }
+    this.redo = []; dropUndo(); this.lastKey = key; this.lastAt = now; this.touched(); if(!structureOnly){this.board.setDoc(this.doc); if (!typing) this.drawSide(); this.empty();} this.onState(); return true;
   }
   // 큰 흐름에서 되돌리기가 메모리를 다 쓰지 않게 글자 수로도 막는다
   trim() { let sum = 0, i = this.undo.length; while (i > 0 && this.undo.length - i < 100 && (sum += this.undo[i - 1].length) < 24e6) i--; if (i > 0) this.undo.splice(0, Math.min(i, this.undo.length - 1)); }
@@ -155,6 +163,9 @@ export class Editor {
       n.kind === 'step' && h('div.row2', null, this.text('n-sub', t('ed.sub'), n.sub, (v) => { n.sub = v; }, { max: 40, key: 'su' + n.id, ph: t('ed.sub.ph') }), h('div.f', null, h('span.lb', null, t('ed.icon')), h('button.pick-icon', { type: 'button', 'aria-label': t('ed.icon.change', { n: iconName(n.icon) }), style: { '--c': COLORS[n.color] }, onclick: () => this.iconBox(n) }, pathIcon(ICONS[n.icon][1], 22)))),
       (n.kind === 'step' || n.kind === 'branch') && this.colors(n.color, (c) => { n.color = c; }),
       n.kind === 'branch' && h('div.f', null, h('h3', null, t('ed.ways')), h('div.ways-edit', null, o.map((e, i) => h('div', null, this.text('w-' + e.id, t('ed.way.n', { n: i + 1 }), e.label, (v) => { e.label = v; }, { max: 30, key: 'la' + e.id, hide: true, ph: t('ed.way.ph') }), this.toPick(e), iconBtn('x', t('ed.way.del'), { onclick: () => this.change(() => { this.doc.edges = this.doc.edges.filter((x) => x !== e); }) })))), h('div.inline', null, btn(t('ed.way.add'), { class: 'small', onclick: () => this.addNext(n.id) }, 'plus'), this.wayPick(n))),
+      !note && h('details',null,h('summary',null,t('lab.handoff')+' · '+t('lab.teacher')),
+        h('label.ck',null,h('input',{type:'checkbox',checked:n.private,onchange:e=>set(()=>{this.doc.structure ||= structure();n.private=e.target.checked;})}),t('lab.private')),
+        duties.map(k=>this.text('work-'+k,t('lab.'+k),n.handoff?.[k]||'',v=>{this.doc.structure ||= structure();(n.handoff ||= {})[k]=v;},{max:400,key:n.id+k}))),
       !note && h('div.f', null, h('h3', null, t('ed.content')), n.blocks.map((b, i) => this.blockBox(n, b, i)), h('div.adds', null, adds().map(([type, ic, name]) => h('button', { type: 'button', disabled: n.blocks.length >= MAX.blocks, onclick: () => { if (type === 'file') return this.chooseFile(n.id); if (type === 'flow') return this.flowBox(n); const b = blankBlock(type); set(() => { n.blocks.push(b); }); this.side.querySelector(`[data-block="${b.id}"]`)?.querySelector('textarea,input')?.focus(); this.side.querySelector(`[data-block="${b.id}"]`)?.scrollIntoView({ block: 'nearest' }); } }, icon(ic, 20), h('span', null, name)))))];
   }
   // 하위 흐름 고르기: 내 흐름 가운데 고르거나 새로 만든다
@@ -182,7 +193,14 @@ export class Editor {
   blockBox(n, b, i) {
     const mv = (d) => this.change(() => { n.blocks.splice(i, 1); n.blocks.splice(i + d, 0, b); }), k = 'bk' + b.id;
     let body;
-    if (b.type === 'text') { const ta = this.text('t-' + b.id, t('block.text'), b.text, (v) => { b.text = v; }, { max: 6000, area: true, key: k, hide: true, ph: t('ed.text.ph') }); body = [ta, marks(ta)]; }
+    if (b.type === 'text') {
+      const ta = this.text('t-' + b.id, t('block.text'), b.text, (v) => { b.text = v; }, { max: 6000, area: true, key: k, hide: true, ph: t('ed.text.ph') });
+      const view = h('div.rich.instruction-preview', { tabindex: '0', role: 'region', 'aria-label': t('guide.preview') });
+      const draw = () => put(view, ta.value.trim() ? rich(previewText(this.doc, ta.value)) : h('p.dim', null, t('ed.text.ph')));
+      ta.addEventListener('input', draw);
+      draw();
+      body = [ta, marks(ta), h('details.live-preview', { open: true }, h('summary', null, t('guide.preview')), view)];
+    }
     else if (b.type === 'link') {
       const say = h('p.say'), tell = (raw) => { const v = isVideo(b.url); say.className = 'say' + (raw && !b.url ? ' bad' : ''); say.textContent = !raw ? '' : !b.url ? t('ed.link.bad') : v ? t('ed.link.video') : t('ed.link.web'); };
       const url = h('input', { id: 'u-' + b.id, type: 'text', inputmode: 'url', maxlength: 2000, placeholder: t('ed.link.ph'), 'aria-label': t('ed.link.url'), oninput: (e) => { this.change(() => { b.url = webUrl(e.target.value); }, { key: k + 'u', typing: true }); tell(e.target.value.trim()); } }); url.value = b.url; tell(b.url); body = [url, say, this.text('lt-' + b.id, t('ed.link.name'), b.title, (v) => { b.title = v; }, { max: 80, key: k, hide: true, ph: t('ed.link.name.ph') })];
@@ -190,7 +208,7 @@ export class Editor {
     else if (b.type === 'file') body = [h('p.fname', null, b.name, h('small', null, sizeText(b.size)))];
     else if (b.type === 'tasks') body = this.taskRows(n, b);
     else if (b.type === 'flow') { const f = this.flows().find((x) => x.id === b.flow); body = [f ? h('p.fname', null, f.title || t('doc.untitled'), h('small', null, t('count.steps', { n: f.steps }))) : h('p.say.bad', null, t('ed.flow.gone')), this.text('ft-' + b.id, t('ed.link.name'), b.title, (v) => { b.title = v; }, { max: 80, key: k, hide: true, ph: t('ed.link.name.ph') }), h('div.inline', null, f && this.openFlow && btn(t('ed.flow.edit'), { class: 'small', onclick: () => this.openFlow(b.flow) }, 'pen'), btn(t('ed.flow.other'), { class: 'small', onclick: () => this.flowBox(n, b) }, 'flow'))]; }
-    else if (b.type === 'quiz') body = [this.text('q-' + b.id, t('ed.quiz.q'), b.q, (v) => { b.q = v; }, { max: 300, area: true, key: k, hide: true, ph: t('ed.quiz.ph') }), h('div.opts', { role: 'radiogroup', 'aria-label': t('ed.quiz.pick') }, b.options.map((o, j) => h('div', null, h('input', { type: 'radio', name: 'ans-' + b.id, checked: b.answer === j, 'aria-label': t('ed.quiz.is', { n: j + 1 }), title: t('ed.quiz.answer'), onchange: () => this.change(() => { b.answer = j; }, { typing: true }) }), this.text(`o-${b.id}-${j}`, t('ed.quiz.n', { n: j + 1 }), o, (v) => { b.options[j] = v; }, { max: 160, key: k + j, hide: true, ph: t('ed.quiz.n', { n: j + 1 }) }), b.options.length > 2 && iconBtn('x', t('ed.quiz.del'), { onclick: () => this.change(() => { b.options.splice(j, 1); if (b.answer === j) b.answer = 0; else if (b.answer > j) b.answer--; }) })))), b.options.length < MAX.options && btn(t('ed.quiz.add'), { class: 'small', onclick: () => this.change(() => { b.options.push(''); }) }, 'plus'), this.text('y-' + b.id, t('ed.quiz.why'), b.why, (v) => { b.why = v; }, { max: 600, area: true, key: k + 'y', hide: true, ph: t('ed.quiz.why.ph') })];
+    else if (b.type === 'quiz') body = [this.text('q-' + b.id, t('ed.quiz.q'), b.q, (v) => { b.q = v; }, { max: 300, area: true, key: k, hide: true, ph: t('ed.quiz.ph') }), h('div.opts', { role: 'radiogroup', 'aria-label': t('ed.quiz.pick') }, b.options.map((o, j) => h('div', null, h('input', { type: 'radio', name: 'ans-' + b.id, checked: b.answer === j, 'aria-label': t('ed.quiz.is', { n: j + 1 }), title: t('ed.quiz.answer'), onchange: () => this.change(() => { delete b.deferred; b.answer = j; }, { typing: true }) }), this.text(`o-${b.id}-${j}`, t('ed.quiz.n', { n: j + 1 }), o, (v) => { b.options[j] = v; }, { max: 160, key: k + j, hide: true, ph: t('ed.quiz.n', { n: j + 1 }) }), j>0 && iconBtn('up',t('ed.up'),{onclick:()=>this.change(()=>{this.doc.structure ||= structure();moveChoice(b,j,j-1);})}), b.options.length > 2 && iconBtn('x', t('ed.quiz.del'), { onclick: () => this.change(() => { b.options.splice(j, 1); b.keys?.splice(j,1); if (b.answer === j) b.answer = 0; else if (b.answer > j) b.answer--; }) })))), b.options.length < MAX.options && btn(t('ed.quiz.add'), { class: 'small', onclick: () => this.change(() => { b.options.push(''); b.keys?.push(uid('c')); }) }, 'plus'), this.text('y-' + b.id, t('ed.quiz.why'), b.why||'', (v) => { b.why = v; }, { max: 600, area: true, key: k + 'y', hide: true, ph: t('ed.quiz.why.ph') })];
     return h('div.block', { 'data-block': b.id }, h('div.bh', null, icon(b.type === 'link' ? (isVideo(b.url) ? 'video' : 'link') : b.type, 18), h('b', null, blockName(b.type)), h('span.sp'), i > 0 && iconBtn('up', t('ed.up'), { onclick: () => mv(-1) }), i < n.blocks.length - 1 && iconBtn('down', t('ed.down'), { onclick: () => mv(1) }), iconBtn('trash', t('ed.block.del', { n: blockName(b.type) }), { onclick: () => { this.change(() => { n.blocks.splice(i, 1); }); toast(t('ed.block.gone', { n: blockName(b.type) }), { label: t('undo'), run: () => this.back() }); } })), h('div.bb', null, body));
   }
   taskRows(n, b) {

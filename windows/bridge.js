@@ -4,10 +4,33 @@
   if (self !== top || location.href.split('#')[0] !== new URL(INDEX).href) return;
   const raw = { save: _hnSave, link: _hnOpenLink, part: _hnPart, backup: _hnBackup, backups: _hnBackups, backupPart: _hnBackupPart }, wait = {}; let n = 0;
   self._hnDone = (id, r) => { const p = wait[id]; delete wait[id]; if (p) r.error ? p[1](new Error(r.error)) : p[0](r.path || ''); };
-  self.hnSaveFile = (name, text) => new Promise((ok, no) => { wait[++n] = [ok, no]; raw.save(KEY, n, name, text); });
+  const piece=self._hnPiece, finish=self._hnFinish, max=1<<18;
+  let pending=Promise.resolve();
+  function send(id,name,text,auto){
+    const task=pending.then(async()=>{
+      const size=new Blob([text]).size;
+      if(size>64*1024*1024)throw Error('size');
+      for(let i=0,j=0;i<text.length;j++){
+        let end=Math.min(text.length,i+max);
+        if(end<text.length&&/[\ud800-\udbff]/.test(text[end-1]))end--;
+        if(!await piece(KEY,id,j,size,text.slice(i,end)))throw Error('part');
+        i=end;
+      }
+      const error=await finish(KEY,id,name,auto);
+      if(error)throw Error(error);
+      return '';
+    });
+    pending=task.catch(()=>{});
+    return task;
+  }
+  self.hnSaveFile = (name, text) => new Promise((ok, no) => {
+    const id=++n;wait[id]=[ok,no];
+    if(text.length<=max)raw.save(KEY,id,name,text);
+    else send(id,name,text,false).catch(e=>{delete wait[id];no(e);});
+  });
   self.hnOpenLink = (url) => raw.link(KEY, url);
   self.hnPart = (i) => raw.part(KEY, i);
-  self.hnBackup = (text) => raw.backup(KEY, text);
+  self.hnBackup = (text) => text.length>max ? send(++n,'',text,true) : raw.backup(KEY, text);
   self.hnBackups = () => raw.backups(KEY);
   self.hnBackupPart = (name, i) => raw.backupPart(KEY, name, i);
   self.hnOpened = OPENED;
