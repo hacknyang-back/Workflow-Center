@@ -34,13 +34,15 @@ export function showBlock(b, ctx) {
       const a = run?.answers[b.id], ok = a === b.answer;
       put(box, h('legend', null, b.q || t('quiz.q')), b.options.map((o, i) =>
         h('button', { type: 'button', 'aria-pressed': String(a === i),
-          class: a !== i ? '' : ok ? 'right' : 'wrong', disabled: !run,
+          class: a !== i || b.deferred ? '' : ok ? 'right' : 'wrong', disabled: !run,
           onclick: () => {
-            change((r) => { r.answers[b.id] = i; });
+            change((r) => { r.answers[b.id] = i; const history = (r.attempts ||= {})[b.id] ||= []; history.push(i); if(history.length>20) history.shift(); });
             draw();
             box.querySelector('[aria-pressed=true]')?.focus({ preventScroll: true });
-          } }, h('span', null, o), a === i && icon(ok ? 'check' : 'x', 18))),
-        a != null && h('p.why', { role: 'status' }, h('b', null, t(ok ? 'quiz.right' : 'quiz.wrong') + ' '),
+          } }, h('span', null, o), a === i && !b.deferred && icon(ok ? 'check' : 'x', 18))),
+        a != null && b.deferred && h('p.why', {role:'status'},t('lab.deferred')),
+        run?.attempts?.[b.id]?.length>1 && h('small.dim',null,t('lab.tries')+' '+run.attempts[b.id].map(i=>i+1).join(' → ')),
+        a != null && !b.deferred && h('p.why', { role: 'status' }, h('b', null, t(ok ? 'quiz.right' : 'quiz.wrong') + ' '),
           b.why, !ok && [' ', t('quiz.retry')]));
     };
     draw();

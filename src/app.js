@@ -15,7 +15,7 @@ import { sendBox, myCalendar } from './sendbox.js';
 import { findBox } from './find.js';
 import { settingsBox } from './settings.js';
 import { TEMPLATES, sample, isExample } from './examples/index.js';
-import { blankDoc, normalize, uid, review, mimeOf, extOf, flowsOf, usesNew, normalizeRun, PROGRESS, isUsed, blankRun } from './model.js';
+import { blankDoc, normalize, uid, isId, review, mimeOf, extOf, flowsOf, usesNew, normalizeRun, PROGRESS, isUsed, blankRun } from './model.js';
 import * as store from './store.js';
 import { toHtml, toPlain, packFiles, readJson, unpack, fileName, saveFile, saveError, gatherSubs } from './share.js';
 import { getFile, putFile, sweep, fileIds } from './files.js';
@@ -109,7 +109,7 @@ const app = {
   async track(flow = '') { await this.load(async () => true); this.hash('#track'); document.title = t('track'); this.show((el) => new Track(el, this, { load: () => this.trackData() }, { flow }), h('header.bar', null, this.logo(), h('strong.dt', null, t('track')))); },
   async trackData() {
     const runs = new Map((await store.rawRuns()).map((r) => [r.id, r.runs])), docs = [...await store.loadAll(), ...TEMPLATES.filter((d) => runs.get(d.id)?.length)], out = [];
-    for (const d of docs) { const subs = await this.subsOf(d), look = resolve(d), kids = new Map([...subs].map(([k, x]) => [k, resolve(x)])); out.push({ doc: look, subs: kids, runs: (runs.get(d.id) || []).map((r) => normalizeRun(r, d, subs)) }); } return out;
+    for (const d of docs) { const subs = await this.subsOf(d), look = resolve(d), kids = new Map([...subs].map(([k, x]) => [k, resolve(x)])); out.push({ doc: look, subs: kids, runs: (runs.get(d.id) || []).filter(r=>!r.edition||r.edition===d.structure?.edition).map((r) => normalizeRun(r, d, subs)) }); } return out;
   },
   changeRun(id, run, fn) { return store.changeRun(id, run, fn).catch(() => this.full()); },
   dropRun(id, run) { return store.dropRun(id, run).catch(() => this.full()); },
@@ -121,7 +121,10 @@ const app = {
     if (this.view instanceof Track) await this.view.reload(); else await this.track(); readResult(out);
   },
   async takeRun(raw) {
-    const got = readRunFile(raw), doc = await this.get(got.id); if (!doc) return { name: text(raw.run.name), title: got.title, ok: false, msg: t('take.noflow') };
+    const got = readRunFile(raw); if (!isId(got.run.id)) throw Error(t('run.bad')); const doc = await this.get(got.id); if (!doc) return { name: text(raw.run.name), title: got.title, ok: false, msg: t('take.noflow') };
+    if ((doc.structure?.edition || raw.run.edition) && raw.run.edition !== doc.structure?.edition ||
+        !doc.structure && raw.doc.edited && doc.edited && raw.doc.edited!==doc.edited && Object.keys(raw.run.answers||{}).length)
+      return {name:'',title:got.title,ok:false,msg:t('lab.other')};
     const subs = await this.subsOf(doc), run = normalizeRun({ ...raw.run, sent: got.sent }, doc, subs); run.sent = got.sent; if (typeof raw.run.id !== 'string') run.id = uid('r');
     const twin = run.name && (await store.loadRuns(doc)).some((r) => r.name === run.name && r.id !== run.id), how = await store.putRun(doc.id, run); return { name: run.name || t('track.noname'), title: resolve(doc).title, ok: how === 'new' || how === 'newer', msg: [t('take.' + how), run.lost && t('take.lost', { n: run.lost }), how === 'new' && twin && t('take.twin')].filter(Boolean).join(' ') };
   },
@@ -272,5 +275,5 @@ const whole = async (g) => { if (!(g.parts >= 0)) return g.text; const out = [];
   if (given) await whole(given).then((x) => app.openText(x, given.name)).catch((e) => app.badFile(e));
   // 자료가 모두 사라졌는데 백업이 있으면 알려 준다
   if (!store.listHeads().length && app.view instanceof Home && (await listBackups()).length) app.view.hint();
-  await quietly(); app.tidyFiles().catch(() => {}); setInterval(() => { if (!app.saver?.busy) quietly(); }, 31 * 6e4);
+  await quietly(); app.tidyFiles().catch(() => {}); setInterval(() => { if (!document.hidden && !app.saver?.busy) quietly(); }, 31 * 6e4);
 })();

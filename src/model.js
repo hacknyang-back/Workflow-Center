@@ -1,4 +1,5 @@
 // 흐름 문서의 모양과 규칙. 화면을 모르는 순수 함수만 둔다.
+import { readStructure } from './structure.js';
 import { ICONS } from './icons.js';
 import { t } from './i18n.js';
 import { usedVars, emptyVars } from './vars.js';
@@ -60,7 +61,7 @@ function block(raw, idOf) {
     case 'flow': return isId(b.flow) ? { id: id(), type, title: str(b.title, LEN.title), flow: b.flow } : null;
     case 'tasks': return { id: id(), type, tasks: arr(b.tasks, MAX.tasks).map(obj).map((x) => ({ id: idOf(x.id, 't'), text: str(x.text, LEN.task), who: str(x.who, LEN.who), due: int(x.due, -365, 365, null) })) };
     case 'file': { const name = str(b.name, LEN.file).replace(/[\\/:*?"<>|]/g, ' ').trim(); return mimeOf(name) && typeof b.file === 'string' && ID.test(b.file) ? { id: id(), type, name, size: int(b.size, 0, MAX.file, 0), file: b.file } : null; }
-    case 'quiz': { const options = arr(b.options, MAX.options).map((o) => str(o, LEN.opt)); return options.length < 2 ? null : { id: id(), type, q: str(b.q, LEN.q), options, answer: int(b.answer, 0, options.length - 1, 0), why: str(b.why, LEN.why, true) }; }
+    case 'quiz': { const options = arr(b.options, MAX.options).map((o) => str(o, LEN.opt)); return options.length < 2 ? null : { id: id(), type, q: str(b.q, LEN.q), options, ...(b.deferred === true ? { deferred: true } : { answer: int(b.answer, 0, options.length - 1, 0), why: str(b.why, LEN.why, true) }) }; }
     default: return null;
   }
 }
@@ -69,14 +70,14 @@ function block(raw, idOf) {
 export function normalize(raw) {
   const r = obj(raw);
   if (r.format !== FORMAT) throw new Error(t('bad.format'));
-  if (r.v !== 2 && r.v !== 3) throw new Error(t(Number.isInteger(r.v) && r.v > 3 ? 'bad.newer' : 'bad.older'));
+  if (r.v !== 2 && r.v !== 3 && !(r.v === 4 && r.structure)) throw new Error(t(Number.isInteger(r.v) && r.v > 3 ? 'bad.newer' : 'bad.older'));
   const used = new Set();
-  const idOf = (v, p) => { let id = isId(v) ? v : uid(p); if (used.has(id)) id = uid(p); used.add(id); return id; };
+  const idOf = (v, p) => { if (r.v === 4 && (!isId(v) || used.has(v))) throw Error(t('bad.format')); let id = isId(v) ? v : uid(p); if (used.has(id)) id = uid(p); used.add(id); return id; };
   const doc = { format: FORMAT, v: 2, id: idOf(r.id, 'd'), title: str(r.title, LEN.title).trim() || t('doc.untitled'), summary: str(r.summary, LEN.summary, true), folder: str(r.folder, LEN.folder).trim(), edited: isoTime(r.edited), nodes: [], edges: [], areas: [] };
   const list = arr(r.nodes, MAX.nodes).map(obj), wide = list.length > OLD.nodes ? 25 : 5;
   list.forEach((n, i) => {
     const kind = own(KINDS, n.kind) ? n.kind : 'step';
-    doc.nodes.push({ id: idOf(n.id, 'n'), kind, title: str(n.title, kind === 'note' ? LEN.note : LEN.name, kind === 'note'), sub: kind === 'step' ? str(n.sub, LEN.sub) : '', icon: own(ICONS, n.icon) ? n.icon : 'doc', color: own(COLORS, n.color) ? n.color : 'teal', x: num(n.x, 160 + (i % wide) * 320), y: num(n.y, 100 + Math.floor(i / wide) * 160), blocks: kind === 'note' ? [] : arr(n.blocks, MAX.blocks).map((b) => block(b, idOf)).filter(Boolean) });
+    doc.nodes.push({ ...(n.private === true ? {private:true} : {}), ...(n.handoff && typeof n.handoff==='object' ? {handoff:Object.fromEntries(['owner','before','expected','rollback','next'].map(k=>[k,str(n.handoff[k],400,true)]))} : {}), id: idOf(n.id, 'n'), kind, title: str(n.title, kind === 'note' ? LEN.note : LEN.name, kind === 'note'), sub: kind === 'step' ? str(n.sub, LEN.sub) : '', icon: own(ICONS, n.icon) ? n.icon : 'doc', color: own(COLORS, n.color) ? n.color : 'teal', x: num(n.x, 160 + (i % wide) * 320), y: num(n.y, 100 + Math.floor(i / wide) * 160), blocks: kind === 'note' ? [] : arr(n.blocks, MAX.blocks).map((b) => block(b, idOf)).filter(Boolean) });
   });
   const kindOf = new Map(doc.nodes.map((n) => [n.id, n.kind])), pair = new Set();
   for (const e of arr(r.edges, MAX.edges).map(obj)) {
@@ -86,10 +87,12 @@ export function normalize(raw) {
   for (const a of arr(r.areas, MAX.areas).map(obj)) doc.areas.push({ id: idOf(a.id, 'a'), title: str(a.title, LEN.name), color: own(COLORS, a.color) ? a.color : 'gray', x: num(a.x, 0), y: num(a.y, 0), w: Math.max(120, num(a.w, 400)), h: Math.max(80, num(a.h, 240)), ...(a.folded === true ? { folded: true } : {}) });
   const names = new Set(), vars = arr(r.vars, MAX.vars).map(obj).map((v) => ({ name: str(v.name, LEN.varName).replace(/[{}]/g, '').replace(/\s+/g, ' ').trim(), value: str(v.value, LEN.varValue) })).filter((v) => v.name && !names.has(v.name) && names.add(v.name));
   if (vars.length) doc.vars = vars;
+  if (r.structure) doc.structure = readStructure(r.structure,doc,{str,num});
+  if (!doc.structure && doc.nodes.some(n=>n.handoff||n.private||n.blocks.some(b=>b.deferred))) throw Error(t('bad.format'));
   return stamp(doc);
 }
 export const usesNew = (doc) => !!doc.vars?.length || doc.nodes.length > OLD.nodes || doc.edges.length > OLD.edges || doc.areas.length > OLD.areas || doc.areas.some((a) => a.folded) || doc.nodes.some((n) => n.blocks.some((b) => b.type === 'flow'));
-export function stamp(doc) { doc.v = usesNew(doc) ? 3 : 2; return doc; }
+export function stamp(doc) { doc.v = doc.structure ? 4 : usesNew(doc) ? 3 : 2; return doc; }
 
 export const blankDoc = (title = t('doc.new')) => ({ format: FORMAT, v: 2, id: uid('d'), title, summary: '', folder: '', edited: new Date().toISOString(), nodes: [], edges: [], areas: [] });
 export const blankNode = (kind = 'step', x = 0, y = 0, title = '') => ({ id: uid('n'), kind, title: title || (kind === 'start' || kind === 'end' ? kindName(kind) : ''), sub: '', icon: 'doc', color: kind === 'branch' ? 'orange' : 'teal', x, y, blocks: [] });
@@ -166,19 +169,36 @@ export { usedVars };
 // 하위 흐름의 기록은 subs 에 흐름 id 별로 따로 둔다.
 const blankPart = () => ({ done: {}, seen: {}, picks: {}, answers: {} });
 export const blankRun = (name = '') => ({ id: uid('r'), name, start: '', ...blankPart() });
-const worked = (p) => ['done', 'answers', 'stuck'].some((k) => p[k] && Object.keys(p[k]).length > 0);
+const worked = (p) => ['done', 'answers', 'stuck', 'observations', 'picks'].some((k) => p[k] && Object.keys(p[k]).length > 0);
 // 적힌 것이 있는 기록인가. 하위 흐름에서만 한 일도 친다
 export const isUsed = (r) => !!(r.name || r.start || r.sent) || worked(r) || Object.values(r.subs || {}).some(worked);
 export const partOf = (run, id, rootId) => (id === rootId ? run : ((run.subs ||= {})[id] ||= blankPart()));
 function normalizePart(raw, doc, run) {
   const r = obj(raw), done = obj(r.done), seen = obj(r.seen), picks = obj(r.picks), answers = obj(r.answers), stuck = obj(r.stuck), net = links(doc); let lost = 0;
   const known = new Set();
+  if (doc.structure) run.edition = isId(r.edition) ? r.edition : doc.structure.edition;
+  let budget=1000;
   for (const n of doc.nodes) {
     if (own(seen, n.id) && isoTime(seen[n.id])) run.seen[n.id] = isoTime(seen[n.id]);
     if (own(picks, n.id) && net.out.get(n.id).some((e) => e.id === picks[n.id])) run.picks[n.id] = picks[n.id];
     if (own(stuck, n.id) && n.kind !== 'note') { const s = obj(stuck[n.id]), why = str(s.why, LEN.stuck, true).trim(); if (why) (run.stuck ||= {})[n.id] = { why, at: isoTime(s.at) || new Date(0).toISOString() }; }
+    if (budget && own(obj(r.observations),n.id)) {
+      const o=obj(r.observations[n.id]);
+      (run.observations ||= {})[n.id]={prediction:str(o.prediction,300,true),reason:str(o.reason,400,true),stop:str(o.stop,300,true),next:str(o.next,300,true),status:['unknown','help','observed'].includes(o.status)?o.status:''};
+      budget--;
+    }
+    if (budget && n.kind==='branch' && Array.isArray(r.routes?.[n.id])) {
+      const ids=new Set(net.out.get(n.id).map(e=>e.id));
+      (run.routes ||= {})[n.id]=r.routes[n.id].slice(-20).filter(k=>ids.has(k)); budget--;
+    }
     for (const x of tasksOf(n)) { known.add(x.id); if (own(done, x.id) && isoTime(done[x.id])) run.done[x.id] = isoTime(done[x.id]); }
-    for (const b of n.blocks) if (b.type === 'quiz' && own(answers, b.id) && Number.isInteger(answers[b.id]) && b.options[answers[b.id]] !== undefined) run.answers[b.id] = answers[b.id];
+    for (const b of n.blocks) if (b.type === 'quiz' && own(answers, b.id) && Number.isInteger(answers[b.id]) && b.options[answers[b.id]] !== undefined) {
+      run.answers[b.id] = answers[b.id];
+      if (budget && Array.isArray(r.attempts?.[b.id])) {
+        (run.attempts ||= {})[b.id]=r.attempts[b.id].slice(-20).filter(k=>Number.isInteger(k)&&k>=0&&k<b.options.length);
+        budget--;
+      }
+    }
   }
   for (const k of Object.keys(done).slice(0, 5000)) if (!known.has(k)) lost++;
   return lost;
@@ -217,7 +237,7 @@ export function unsure(doc, picks = {}) {
 }
 // 답을 보내지 않은 기록은 오답으로 세지 않는다.
 export const needsRetry = (node, part) => node.blocks.some((b) =>
-  b.type === 'quiz' && Number.isInteger(part.answers?.[b.id]) && part.answers[b.id] !== b.answer);
+  b.type === 'quiz' && !b.deferred && Number.isInteger(part.answers?.[b.id]) && part.answers[b.id] !== b.answer);
 
 export function progress(doc, run, today = dayKey(new Date()), subs = null) {
   const steps = walk(doc, run, subs), list = [], stuck = [];

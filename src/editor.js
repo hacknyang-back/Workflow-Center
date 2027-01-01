@@ -40,6 +40,7 @@ export class Editor {
   change(fn, { key = '', typing = false } = {}) {
     const now = Date.now(), before = JSON.stringify(this.doc); if (fn() === false) return false;
     if (!key || key !== this.lastKey || now - this.lastAt > 1500) { this.undo.push(before); this.trim(); }
+    if (this.doc.structure) this.doc.structure.edition = uid('v');
     this.redo = []; dropUndo(); this.lastKey = key; this.lastAt = now; this.touched(); this.board.setDoc(this.doc); if (!typing) this.drawSide(); this.empty(); this.onState(); return true;
   }
   // 큰 흐름에서 되돌리기가 메모리를 다 쓰지 않게 글자 수로도 막는다

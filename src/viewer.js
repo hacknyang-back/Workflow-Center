@@ -23,6 +23,6 @@ try {
     let told = false; const save = (all, gone) => { if (!saveRuns(doc, all, gone) && !told) { told = true; toast(t('viewer.nosave')); } };
     view = new Reader(host, doc, { subs, runs, keeper: { change: (run, fn, all) => save(all), drop: () => save([], loadRuns(doc, subs).map((r) => r.id)) }, changes: got.changes, onSend: (run) => { save(view.runs.includes(run) ? view.runs : [run, ...view.runs]); sendBox(doc, subs, run, (fn) => view.change(fn, { whole: true })); }, /* 번호를 남겨, 다시 보내도 같은 사람의 기록이 되게 한다 */ onCalendar: (run) => myCalendar(doc, subs, run) });
   };
-  start(); addEventListener('pagehide', () => view.flush()); addEventListener('storage', (e) => { if (e.key === 'hnflow.runs.' + doc.id) view.sync(loadRuns(doc, subs)); });
+  start(); addEventListener('pagehide', () => view.flush()); addEventListener('storage', (e) => { if (e.key === 'hnflow.runs.' + doc.id + (doc.structure ? '.'+doc.structure.edition : '')) view.sync(loadRuns(doc, subs)); });
   document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && !document.querySelector('dialog[open],.present,.guide-box')) { e.preventDefault(); find(); } });
 } catch (e) { root.replaceChildren(h('p.broken', null, t('viewer.bad', { e: e.message }))); }

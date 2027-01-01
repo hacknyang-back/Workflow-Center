@@ -8,7 +8,7 @@ import { t } from './i18n.js';
 
 // set(fn): 이름이나 시작일을 여기서 적으면 기록에도 남긴다
 export function sendBox(doc, subs, run, set = null) {
-  const ck = (id, on) => h('input', { type: 'checkbox', id, checked: on, onchange: () => draw() }), name = ck('send-name', true), times = ck('send-times', false), answers = ck('send-answers', false), view = h('div.preview', { role: 'status' }), hasQuiz = doc.nodes.some((n) => n.blocks.some((b) => b.type === 'quiz'));
+  const ck = (id, on) => h('input', { type: 'checkbox', id, checked: on, onchange: () => draw() }), name = ck('send-name', !doc.structure), times = ck('send-times', false), answers = ck('send-answers', false), view = h('div.preview', { role: 'status' }), hasQuiz = !!doc.structure || doc.nodes.some((n) => n.blocks.some((b) => b.type === 'quiz'));
   const file = () => toRunFile(doc, subs, run, { name: name.checked, times: times.checked, answers: answers.checked });
   const who = h('input#send-who', { type: 'text', maxlength: 40, value: run.name, oninput: () => { const v = who.value; run.name = v; set?.((r) => { r.name = v; }); draw(); } }), day = dayInput({ id: 'send-day', value: run.start }, (v) => { run.start = v; set?.((r) => { r.start = v; }); draw(); }), warn = h('p.warn', { role: 'status' });
   // 하위 흐름까지 모아 이름으로 적는다
@@ -18,6 +18,7 @@ export function sendBox(doc, subs, run, set = null) {
     const f = file(), r = f.run, p = progress(doc, r, undefined, subs), row = (a, b) => h('tr', null, h('th', null, a), h('td', null, b));
     put(view, h('table', null, h('tbody', null, row(t('send.flow'), doc.title), row(t('run.name'), r.name || t('send.none')), row(t('run.start'), r.start || t('send.none')), row(t('send.done'), [t('track.done', { a: p.done, b: p.total }), h('details', null, h('summary', null, t('send.list')), h('ul', null, p.list.map((x) => h('li', null, icon(x.done ? 'check' : 'minus', 14), ' ' + x.task.text + (x.done && x.done !== NO_TIME ? ' (' + shortDay(new Date(x.done)) + ')' : '')))))]), row(t('stuck.title'), p.stuck.length ? h('ul', null, p.stuck.map((x) => h('li', null, `${x.node.title}: ${x.why}`))) : t('send.none')),
       row(t('send.seen'), names(f.run, (d, p) => d.nodes.filter((n) => p.seen[n.id]).map((n) => n.title || t('node.untitled')))), row(t('send.picks'), names(f.run, (d, p) => d.edges.filter((e) => p.picks[e.from] === e.id).map((e) => `${d.nodes.find((n) => n.id === e.from).title}: ${e.label || d.nodes.find((n) => n.id === e.to).title}`))), row(t('send.id'), r.id),
+      answers.checked && row(t('lab.tries'),h('pre', {style:{'white-space':'pre-wrap'}},JSON.stringify([r,...Object.values(r.subs||{})].map(p=>[p.attempts,p.routes,p.observations])))),
       hasQuiz && row(t('send.answers'), Object.keys(r.answers).length ? t('send.answers.n', { n: Object.keys(r.answers).length }) : t('send.none')))));
   };
   const save = async () => { try { const f = file(); if (await saveFile(fileName([f.run.name, doc.title].filter(Boolean).join(' '), '.hnrun'), JSON.stringify(f, null, 1), 'application/json')) { d.close(); toast(t('send.saved')); } } catch (e) { toast(saveError(e)); } };

@@ -46,7 +46,7 @@ export class Reader {
 
   // ── 기록 ──
   // fn 은 지금 보는 흐름의 기록(하위 흐름이면 그 흐름의 것)을 고친다. 저장할 때 저장된 기록에도 똑같이 한 번 더 한다.
-  change(fn, { quiet = false, whole = false } = {}) { this.touched = true; const id = this.doc.id, top = this.top.id, all = whole ? fn : (r) => fn(partOf(r, id, top)); all(this.run); if (!this.runs.includes(this.run)) this.runs.unshift(this.run); this.keeper?.change(this.run, all, this.runs); if (!quiet) this.refresh(); }
+  change(fn, { quiet = false, whole = false } = {}) { this.touched = true; if(this.top.structure)this.run.edition=this.top.structure.edition; const id = this.doc.id, top = this.top.id, all = whole ? fn : (r) => fn(partOf(r, id, top)); all(this.run); if (!this.runs.includes(this.run)) this.runs.unshift(this.run); this.keeper?.change(this.run, all, this.runs); if (!quiet) this.refresh(); }
   badge(n) { const l = tasksOf(n).filter((x) => x.text.trim()), k = l.filter((x) => this.part.done[x.id]).length; return { n: k, of: l.length, done: l.length > 0 && k === l.length }; }
   isDone(n) { if (this.part.stuck?.[n.id] || needsRetry(n, this.part)) return false; const b = this.badge(n); return b.of ? b.done : !!this.part.seen[n.id]; }
   refresh() { // 체크할 때: 읽던 자리를 잃지 않게 오른쪽은 다시 그리지 않는다
@@ -93,7 +93,7 @@ export class Reader {
   }
   leave() { this.cur = null; this.trail = []; this.onAt?.(null); this.el.classList.remove('reading'); this.board.keepId = null; this.render(); }
   ways() { if (!this.cur) { const f = firstNode(this.doc); return f ? [{ to: f.id }] : []; } return outs(this.doc, this.cur); }
-  take(e) { if (e.id && this.by.get(this.cur)?.kind === 'branch') this.change((r) => { r.picks[e.from] = e.id; }, { quiet: true }); return this.go(e.to, { edge: e.id, auto: this.playing }); }
+  take(e) { if (e.id && this.by.get(this.cur)?.kind === 'branch') this.change((r) => { r.picks[e.from] = e.id; const history = (r.routes ||= {})[e.from] ||= []; history.push(e.id); if(history.length>20) history.shift(); }, { quiet: true }); return this.go(e.to, { edge: e.id, auto: this.playing }); }
   next() { const w = this.ways(); if (w.length === 1) this.take(w[0]); else if (w.length > 1) { const p = w.find((e) => e.id === this.part.picks[this.cur]); if (p) this.take(p); else this.bar.querySelector('.ways button')?.focus(); } }
   back() { const id = this.trail.pop() || (this.cur && ins(this.doc, this.cur)[0]?.from); if (id) this.go(id, { back: true }); else this.leave(); }
   async play() {

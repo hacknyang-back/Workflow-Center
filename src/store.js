@@ -119,7 +119,7 @@ async function makeRoom() {
 }
 
 // ── 진행 기록 ──
-export async function loadRuns(doc, subs = null) { const r = await tx(['runs'], 'readonly', (s) => s('runs').get(doc.id)); return Array.isArray(r?.runs) ? r.runs.map((x) => normalizeRun(x, doc, subs)).sort((a, b) => (b.edited || '').localeCompare(a.edited || '')) : []; }
+export async function loadRuns(doc, subs = null) { const r = await tx(['runs'], 'readonly', (s) => s('runs').get(doc.id)); return Array.isArray(r?.runs) ? r.runs.filter(x=>!x.edition || x.edition===doc.structure?.edition).map((x) => normalizeRun(x, doc, subs)).sort((a, b) => (b.edited || '').localeCompare(a.edited || '')) : []; }
 export const rawRuns = () => tx(['runs'], 'readonly', (s) => s('runs').all());
 // 저장된 기록을 꺼내 그 자리에서 고친다. 두 창에서 서로 다른 할 일을 체크해도 둘 다 남는다.
 export async function changeRun(docId, run, fn = null) {

@@ -1,6 +1,9 @@
 // 화면의 문구: 보는 화면과 만드는 화면이 함께 쓰는 것. [한국어, 영어]
 // {n} 같은 자리는 두 말에 똑같이 있어야 한다(시험이 확인한다).
 export const WORDS = {
+  'lab.deferred':['선택을 기록했습니다. 이 자료는 강사가 회신을 확인합니다.','Selection recorded. Your instructor will review your response.'],
+  'lab.tries':['시도 순서와 기록','Attempts and notes'],
+  'lab.other':['다른 판의 회신입니다. 같은 판의 원본에서 열어 주세요.','Different edition. Open with the matching original.'],
   // 칸과 내용의 이름
   'kind.step': ['단계', 'Step'], 'kind.branch': ['갈림길', 'Decision'], 'kind.start': ['시작', 'Start'], 'kind.end': ['끝', 'End'], 'kind.note': ['메모', 'Note'], 'kind.area': ['구역', 'Area'],
   'color.teal': ['청록', 'Teal'], 'color.blue': ['파랑', 'Blue'], 'color.violet': ['보라', 'Violet'], 'color.orange': ['주황', 'Orange'], 'color.red': ['빨강', 'Red'], 'color.gray': ['회색', 'Gray'],
