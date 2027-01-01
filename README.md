@@ -2,7 +2,9 @@
 
 플로우는 한 원본에서 **구조를 설명하고, 직접 실습하고, 다음 사람에게 일을 넘기는** 오프라인 도구입니다. 짧은 업무는 글로 순서를 적는 것만으로 시작할 수 있습니다.
 
-> **0.8.0 검토 후보** · 정식 발행 전입니다. [첫 5분 시연과 50분 수업안](docs/CLASSROOM.md) · [시험과 한계](docs/VERIFICATION.md) · [설치와 발행 준비](docs/RELEASE-0.8.md)
+**[플로우 v0.8.0 다운로드](https://github.com/hacknyang-back/Workflow-Center/releases/tag/v0.8.0)** · [처음 설치와 복원](docs/RELEASE-0.8.md) · [5분 시연과 50분 수업안](docs/CLASSROOM.md) · [검증 결과와 한계](docs/VERIFICATION.md)
+
+바로 시작하려면 [오프라인 HTML](https://github.com/hacknyang-back/Workflow-Center/releases/download/v0.8.0/HackNyang-WFC.html)을 내려받아 브라우저에서 여세요. Windows x64에서는 [실행판](https://github.com/hacknyang-back/Workflow-Center/releases/download/v0.8.0/HackNyang-WFC.exe) 또는 [설치판](https://github.com/hacknyang-back/Workflow-Center/releases/download/v0.8.0/HackNyang-WFC-Setup.exe)을 사용할 수 있습니다. Windows 파일은 서명되지 않았습니다. 기존 자료는 업데이트 전에 외부 백업으로 보관하세요.
 
 ## 5분 안에 첫 수업 열기
 

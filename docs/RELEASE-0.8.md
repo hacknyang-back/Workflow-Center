@@ -1,8 +1,17 @@
-# 플로우 0.8.0 발행 준비
+# 플로우 0.8.0 설치와 첫 수업
 
-검토 후보입니다. 소스의 기준은 교육 개선 브랜치의 `9d7b921`입니다. 0.7.2 이후 교육 개선 여덟 커밋과 후속 개발을 모두 포함합니다. 기존 태그는 그대로 둡니다.
+[정식 배포 파일과 공개판 확인 결과](https://github.com/hacknyang-back/Workflow-Center/releases/tag/v0.8.0) · [파일별 SHA-256](https://github.com/hacknyang-back/Workflow-Center/releases/download/v0.8.0/SHA256SUMS)
 
-## 발행문 초안
+교육 개선 여덟 커밋과 추가 개발 열한 커밋을 포함합니다. 편집과 발표에 쓸 파일 하나를 먼저 고르세요.
+
+| 사용 환경 | 받을 파일 | 시작 방법 |
+|---|---|---|
+| 설치 없이 브라우저에서 편집 | [HackNyang-WFC.html](https://github.com/hacknyang-back/Workflow-Center/releases/download/v0.8.0/HackNyang-WFC.html) | 내려받은 파일을 최신 브라우저로 엽니다. |
+| Windows 10·11 x64에서 바로 실행 | [HackNyang-WFC.exe](https://github.com/hacknyang-back/Workflow-Center/releases/download/v0.8.0/HackNyang-WFC.exe) | 검증합 확인 후 실행합니다. |
+| Windows 현재 사용자에게 설치 | [HackNyang-WFC-Setup.exe](https://github.com/hacknyang-back/Workflow-Center/releases/download/v0.8.0/HackNyang-WFC-Setup.exe) | 기존 자료를 백업하고 플로우를 종료한 뒤 설치합니다. |
+| 실습만 하는 학생 | 강사가 만든 학생 HTML | 수업에서 받은 파일을 엽니다. 공개 편집 프로그램은 필요하지 않습니다. |
+
+## 첫 수업
 
 같은 그림에서 정상과 장애를 설명하고, 학생이 판단한 근거를 회신받고, 인수자가 확인할 한 가지를 남길 수 있습니다. 기존 흐름은 그대로 열어 쓰고 필요한 문서에만 구조와 장면을 추가합니다. **견본 고치기 → 주문 조회가 왜 실패했나 → 구조 설명하기 → 구조 발표**로 시작하세요.
 
@@ -21,9 +30,9 @@
 5. 웹판은 HTML을 직접 열어 씁니다. 브라우저·프로필·파일 위치에 따라 저장 영역이 달라집니다. 비공개 창, 사이트 데이터 삭제와 저장 공간 부족에 대비해 파일로 따로 보관합니다. 출처를 모르는 HTML을 열지 마세요.
 6. 이전 버전으로 돌아갈 때는 이전 판에서 저장한 원본과 백업을 사용합니다. v4 파일의 버전 숫자를 바꾸면 내용을 잃을 수 있습니다. 0.8의 편집 기능이 없는 환경에는 학생 HTML이나 검토한 PDF를 전달합니다.
 
-## 발행 시 확인할 일
+## 배포 파일 확인
 
-| 준비 파일 | 용도 |
+| 배포 파일 | 용도 |
 |---|---|
 | HackNyang-WFC-Setup.exe | 현재 사용자용 설치 파일 |
 | HackNyang-WFC.exe | 설치 없는 Windows 실행 파일 |
@@ -35,9 +44,11 @@
 
 설치 경로에서도 `LICENSE`, `NOTICE`, `THIRD-PARTY.txt`를 확인합니다. 내려받은 파일은 PowerShell의 `Get-FileHash`로 해당 묶음의 SHA256SUMS와 대조합니다. 빌드 환경과 시각에 따라 설치 파일의 해시가 달라질 수 있습니다. 다른 빌드의 검증합을 재사용하지 않습니다.
 
-- [ ] 검토 승인과 필수 Windows·화면 검사 확인. 브랜치의 마지막 코드와 검증한 코드를 대조하고 변경된 범위를 다시 시험합니다.
-- [ ] 승인된 병합 뒤 저장소의 발행 검사와 태그 충돌 확인을 마칩니다. 기존 태그는 이동하지 않습니다.
-- [ ] 새 태그가 만든 비공개 초안 하나에서 대상 커밋, 파일 여섯 개와 검증합, 지원 범위, 미실시 항목을 확인합니다.
-- [ ] 발행 승인 뒤 공개 파일을 다시 내려받아 검증합·버전·기동·수업·회신 재반입을 확인합니다.
+예를 들어 실행판을 받은 폴더에서 다음 명령을 실행해 표시되는 두 값을 대조합니다. 대소문자는 구분하지 않습니다. 값이 다르면 실행하지 말고 같은 릴리스에서 다시 받으세요.
 
-이 확인란은 정식 발행 담당자용입니다. 후보 빌드에서 완료한 검증과 공개 후 확인할 일을 구분합니다.
+```powershell
+Get-FileHash -LiteralPath .\HackNyang-WFC.exe -Algorithm SHA256
+Select-String -LiteralPath .\SHA256SUMS -Pattern '  HackNyang-WFC\.exe$'
+```
+
+정식 배포에는 실제 강사 원본과 수강생의 진행 파일이 없습니다. 수업에 사용할 자료는 프로그램에서 직접 만들고, 공유 전에 화면에 보이는 글과 그림을 확인하세요. [검증 기록](VERIFICATION.md)에서 대형 구조도 전환 지연과 실물 장비 시험 범위를 확인할 수 있습니다.
