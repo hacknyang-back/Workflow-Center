@@ -13,6 +13,33 @@
         const all = (name, store) => new Promise((ok) => { const q = indexedDB.open(name); q.onsuccess = () => { const g = q.result.transaction(store).objectStore(store).getAll(); g.onsuccess = () => { q.result.close(); ok(g.result); }; }; });
         r.stored = (await all('hnflow-docs', 'docs')).length;
         r.blobs = (await all('hnflow', 'files')).map((b) => b.size);
+        const play = $('.bar [data-lab=play]');
+        if (play) {
+          // Opening a lesson must not grade it. No replies or private material are exported.
+          const progress = async () => JSON.stringify(await all('hnflow-docs', 'runs'));
+          const before = await progress();
+          play.click();
+          const dialog = await until('구조 발표', () => $('.labdialog'));
+          const map = dialog.querySelector('.architecture');
+          r.parts = map.querySelectorAll('[data-ref]').length;
+          r.timings = [];
+          for (let i = 0; i < 30; i++) {
+            const btn = dialog.querySelector(i % 2 ? '[data-lab=prev]' : '[data-lab=next]');
+            const tick = performance.now();
+            btn.click();
+            // A hidden Windows test window can suspend requestAnimationFrame.
+            dialog.querySelector('article').getBoundingClientRect();
+            r.timings.push(Math.round(performance.now() - tick));
+            await wait(20);
+          }
+          r.sameMap = dialog.querySelector('.architecture') === map;
+          dialog.close();
+          r.unchanged = before === await progress();
+          if (!r.unchanged || !r.sameMap || !r.parts) throw Error('구조 발표 결과 확인 필요');
+          r.echoed = echoed;
+          _hnReport(JSON.stringify(r));
+          return;
+        }
         // 바깥 폴더에 백업이 생기고, 나누어 읽어도 그대로인지
         const press = async (what, q, name) => (await until(what, () => [...document.querySelectorAll(q)].find((b) => b.textContent.includes(name) && !b.disabled))).click();
         $('.logo').click(); await press('백업 창', '.home-tools button', '백업'); await press('지금 백업', 'dialog button', '지금 백업'); await until('백업 알림', () => $('.toast')); const baks = await until('바깥 백업', async () => { const l = await hnBackups(); return l.length && l; });
