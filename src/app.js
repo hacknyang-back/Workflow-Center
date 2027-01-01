@@ -138,7 +138,7 @@ const app = {
       return {name:'',title:got.title,ok:false,msg:t('lab.other')};
     const subs = await this.subsOf(doc);
     for(const [key,sub] of subs)if(raw.run.subs?.[key]&&raw.run.subs[key].edition!==sub.structure?.edition)return {name:'',title:got.title,ok:false,msg:t('lab.other')};
-    const run = normalizeRun({ ...raw.run, sent: got.sent }, doc, subs); run.sent = got.sent; if (typeof raw.run.id !== 'string') run.id = uid('r');
+    const run = normalizeRun({ ...raw.run, sent: got.sent, sourceSent: got.sourceSent }, doc, subs); run.sent = got.sent; if (typeof raw.run.id !== 'string') run.id = uid('r');
     const twin = run.name && (await store.loadRuns(doc)).some((r) => r.name === run.name && r.id !== run.id), how = await store.putRun(doc.id, run); return { name: run.name || t('track.noname'), title: resolve(doc).title, ok: how === 'new' || how === 'newer', msg: [how==='otherEdition'?t('lab.other'):t('take.' + how), run.lost && t('take.lost', { n: run.lost }), how === 'new' && twin && t('take.twin')].filter(Boolean).join(' ') };
   },
 

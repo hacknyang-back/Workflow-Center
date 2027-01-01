@@ -300,12 +300,12 @@ const scenes = {
   },
   async '진행 관리판'() {
     // 받는 사람 둘이 자기 진행을 파일로 보낸다
-    // 자정을 걸쳐 실행해도 관리판과 두 파일의 '오늘'이 같다.
+    // 관리판은 정오, 수신자 시계는 한 시간 빠르다. 재반입과 역순 반입은 시각 보정 뒤에도 구별한다.
     const p = await open(), today = new Date();
     today.setHours(12, 0, 0, 0);
     await p.clock.install({ time: today });
     const day = (n) => { const d = new Date(today); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }; await p.click('[data-doc=ex-onboard] .face'); await p.click('text=내보내기'); const html = await download(p, () => p.click('[data-out=html]'));
-    const send = async (name, start, tasks, why) => { const v = await open('file://' + html.file); await v.fill('#run-name', name); await v.fill('#run-start', start); await v.waitForTimeout(350); await v.click('#toc-pass'); for (let i = 0; i < tasks; i++) await v.locator('.tasks label').nth(i).click(); if (why) { await v.click('text=여기서 막혔어요'); await v.fill('.stuck textarea', why); await v.click('text=적어 두기'); await count(v, '.nd.is-stuck', 1); } await v.click('.toc-acts >> text=진행 보내기'); assert.equal(await v.isChecked('#send-times'), false); const pre = await v.textContent('.preview'); assert.ok(pre.includes(name) && (!why || pre.includes(why))); if (why) await shot(v, 'send'); const f = await download(v, () => v.click('dialog >> text=파일로 저장')); assert.equal(f.name, `${name} 신입사원 첫 주 할 일.hnrun`); assert.ok(!f.text.includes('신분증')); return { v, f }; };
+    const send = async (name, start, tasks, why) => { const v = await open('file://' + html.file); await v.clock.install({ time: new Date(today.getTime() + 3600000) }); await v.fill('#run-name', name); await v.fill('#run-start', start); await v.waitForTimeout(350); await v.click('#toc-pass'); for (let i = 0; i < tasks; i++) await v.locator('.tasks label').nth(i).click(); if (why) { await v.click('text=여기서 막혔어요'); await v.fill('.stuck textarea', why); await v.click('text=적어 두기'); await count(v, '.nd.is-stuck', 1); } await v.click('.toc-acts >> text=진행 보내기'); assert.equal(await v.isChecked('#send-times'), false); const pre = await v.textContent('.preview'); assert.ok(pre.includes(name) && (!why || pre.includes(why))); if (why) await shot(v, 'send'); const f = await download(v, () => v.click('dialog >> text=파일로 저장')); assert.equal(f.name, `${name} 신입사원 첫 주 할 일.hnrun`); assert.ok(!f.text.includes('신분증')); return { v, f }; };
     const a = await send('가온', day(-3), 1, '=출입증 사진을, 다시 찍어야 해요'), b = await send('나래', day(0), 2); await b.v.click('.toc-acts >> text=달력에 넣기'); clean(b.v);
     const ics = await download(b.v, () => b.v.click('.toc-acts >> text=달력에 넣기')); assert.equal(ics.name, '신입사원 첫 주 할 일.ics'); assert.ok(ics.text.includes('DTSTART;VALUE=DATE:' + day(0).replaceAll('-', '')));
     // 관리하는 사람이 한꺼번에 읽는다. 깨진 파일이 섞여도 나머지는 들어간다

@@ -15,5 +15,15 @@ export function readRunFile(raw) {
   const d = raw.doc && typeof raw.doc === 'object' ? raw.doc : {}; if (!isId(d.id) || !raw.run || typeof raw.run !== 'object') throw new Error(t('run.bad'));
   const sent = typeof raw.sent === 'string' && raw.sent.length < 40 && !Number.isNaN(Date.parse(raw.sent)) ? new Date(raw.sent).toISOString() : NO_TIME;
   // 앞날의 시각이 적혀 있으면 그 뒤에 온 진짜 새 파일을 옛것으로 여기게 된다. 지금 시각으로 당긴다.
-  const now = new Date().toISOString(); return { id: d.id, title: typeof d.title === 'string' ? d.title.replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, ' ').slice(0, 80) : '', sent: sent > now ? now : sent, run: raw.run };
+  const now = new Date().toISOString(); return { id: d.id, title: typeof d.title === 'string' ? d.title.replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, ' ').slice(0, 80) : '', sent: sent > now ? now : sent, ...(sent > now ? { sourceSent: sent } : {}), run: raw.run };
+}
+
+// 두 파일이 모두 수신 시계보다 앞서면 보낸 쪽의 순서를 비교한다.
+// 일단 시계가 맞아지면 과도하게 먼 미래 시각이 정상 제출을 가로막지 않도록 한다.
+export function receiptOrder(old, next, now = new Date().toISOString()) {
+  if (!old?.sent) return '';
+  const before = old.sourceSent && (next.sourceSent || old.sourceSent <= now) ? old.sourceSent : old.sent;
+  const after = next.sourceSent || next.sent;
+  if (before === after) return 'same';
+  return before > after ? 'older' : '';
 }
