@@ -77,7 +77,7 @@ export function normalize(raw) {
   const list = arr(r.nodes, MAX.nodes).map(obj), wide = list.length > OLD.nodes ? 25 : 5;
   list.forEach((n, i) => {
     const kind = own(KINDS, n.kind) ? n.kind : 'step';
-    doc.nodes.push({ ...(n.private === true ? {private:true} : {}), ...(n.handoff && typeof n.handoff==='object' ? {handoff:Object.fromEntries(['owner','before','expected','rollback','next'].map(k=>[k,str(n.handoff[k],400,true)]))} : {}), id: idOf(n.id, 'n'), kind, title: str(n.title, kind === 'note' ? LEN.note : LEN.name, kind === 'note'), sub: kind === 'step' ? str(n.sub, LEN.sub) : '', icon: own(ICONS, n.icon) ? n.icon : 'doc', color: own(COLORS, n.color) ? n.color : 'teal', x: num(n.x, 160 + (i % wide) * 320), y: num(n.y, 100 + Math.floor(i / wide) * 160), blocks: kind === 'note' ? [] : arr(n.blocks, MAX.blocks).map((b) => block(b, idOf)).filter(Boolean) });
+    doc.nodes.push({ ...(n.private === true ? {private:true} : {}), ...(n.handoff && typeof n.handoff==='object' ? {handoff:Object.fromEntries(['owner','before','expected','rollback','nextCheck'].map(k=>[k,str(n.handoff[k],400,true)]))} : {}), id: idOf(n.id, 'n'), kind, title: str(n.title, kind === 'note' ? LEN.note : LEN.name, kind === 'note'), sub: kind === 'step' ? str(n.sub, LEN.sub) : '', icon: own(ICONS, n.icon) ? n.icon : 'doc', color: own(COLORS, n.color) ? n.color : 'teal', x: num(n.x, 160 + (i % wide) * 320), y: num(n.y, 100 + Math.floor(i / wide) * 160), blocks: kind === 'note' ? [] : arr(n.blocks, MAX.blocks).map((b) => block(b, idOf)).filter(Boolean) });
   });
   const kindOf = new Map(doc.nodes.map((n) => [n.id, n.kind])), pair = new Set();
   for (const e of arr(r.edges, MAX.edges).map(obj)) {

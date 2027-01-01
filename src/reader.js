@@ -1,4 +1,6 @@
 // 흐름을 보고 따라가는 화면. 만드는 사람의 "보기"와 내보낸 파일이 함께 쓴다.
+import { exercise } from './exercise.js';
+import { action,play } from './stage.js';
 import { h, put, btn, iconBtn, icon, confirmBox, dayInput } from './dom.js';
 import { Board, zoomBar, calm } from './board.js';
 import { showBlock } from './blocks.js';
@@ -129,7 +131,7 @@ export class Reader {
     const blocks = n.blocks.map((b) => showBlock(b, ctx)).filter(Boolean), diff = this.changes?.list.filter((c) => c.doc === this.doc.id && c.node === n.id);
     put(this.pane, h('div.pane-head', null, h('div', null, (n.kind !== 'step' || n.sub) && h('span.kind', null, n.kind === 'step' ? n.sub : kindName(n.kind)), h('h2', null, n.title || t('node.untitled'))), iconBtn('x', t('close'), { onclick: () => { this.stop(); this.leave(); } })),
       diff?.length > 0 && h('p.changed-note', null, h('b', null, t(diff[0].kind === 'new' ? 'since.new' : 'since.changed')), ' ', diff.map((c) => c.what).filter(Boolean).join(', ')),
-      h('div.blocks', null, blocks.length ? blocks : h('p.dim', null, t({ branch: 'pane.branch', start: 'pane.start', end: 'pane.end' }[n.kind] || 'pane.none'))), isStep(n) && this.stuckBox(n), !this.multi && this.onSend && !this.path.length && (n.kind === 'end' || !this.ways().length) && this.sendCard());
+      exercise(this,n),h('div.blocks', null, blocks.length ? blocks : h('p.dim', null, t({ branch: 'pane.branch', start: 'pane.start', end: 'pane.end' }[n.kind] || 'pane.none'))), isStep(n) && this.stuckBox(n), !this.multi && this.onSend && !this.path.length && (n.kind === 'end' || !this.ways().length) && this.sendCard());
   }
   // 받은 사람에게: 진행은 저절로 가지 않는다. 보내는 곳을 눈에 띄게 둔다
   sendCard() { return h('div.send-card', null, h('b', null, t('send.card')), h('p', null, t('send.card.tip')), btn(t('run.send'), { class: 'main', onclick: () => this.onSend(this.run) }, 'out')); }
@@ -157,7 +159,7 @@ export class Reader {
     const more = this.resume();
     const steps = this.doc.nodes.filter((x) => x.kind === 'step').length, br = this.doc.nodes.filter((x) => x.kind === 'branch').length, all = this.doc.nodes.flatMap((x) => x.blocks), vids = all.filter((b) => b.type === 'link' && isVideo(b.url)).length, docs = all.filter((b) => b.type === 'page' || b.type === 'file').length, ch = this.changes && !this.path.length ? this.changes : null;
     put(this.pane, h('div.intro', null, h('h1', null, this.doc.title), this.doc.summary && h('p.sum', null, this.doc.summary), h('p.dim', null, [t('count.steps', { n: steps }), br && t('count.ways', { n: br }), docs && t('count.docs', { n: docs }), vids && t('count.videos', { n: vids })].filter(Boolean).join(', ')),
-      h('div.intro-acts', null, more && btn(t(more.label, { n: more.node.title || t('node.untitled') }), { class: 'main big', onclick: () => this.jump(more) }, 'next'), steps + br > 0 && btn(t('read.begin'), { class: more ? '' : 'main big', onclick: () => this.next() }, more ? null : 'next'), steps + br > 0 && this.onShow && btn(t('show.start'), { class: 'big', onclick: () => this.onShow(this.doc) }, 'show')),
+      h('div.intro-acts', null, this.doc.structure && action('play',()=>{this.stop();play(this.doc,'',id=>this.go(id));}), more && btn(t(more.label, { n: more.node.title || t('node.untitled') }), { class: 'main big', onclick: () => this.jump(more) }, 'next'), steps + br > 0 && btn(t('read.begin'), { class: more ? '' : 'main big', onclick: () => this.next() }, more ? null : 'next'), steps + br > 0 && this.onShow && btn(t('show.start'), { class: 'big', onclick: () => this.onShow(this.doc) }, 'show')),
       !this.multi && this.onSend && !this.path.length && this.meCard(),
       ch?.list.length > 0 && h('section.since', null, h('h2', null, t('since.title')), ch.from && h('p.dim', null, t('since.from', { d: shortDay(new Date(ch.from)) })), h('ul', null, ch.list.slice(0, 60).map((c) => h('li', { class: 'is-' + c.kind }, h('span.chip', null, t('diff.' + c.kind)), h('span', null, c.node && c.doc === this.doc.id && this.by.has(c.node) ? h('button.link', { type: 'button', onclick: () => this.go(c.node) }, c.title) : h('b', null, c.title), c.what && h('small', null, c.what)))))),
       h('p.dim', null, t('read.tip'))));

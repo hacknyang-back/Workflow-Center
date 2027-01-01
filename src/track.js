@@ -1,4 +1,6 @@
 // 진행 관리판: 사람마다 한 줄. 어디까지 했는지, 늦은 일, 오늘 할 일, 막힌 까닭을 한 표로 본다.
+import { results } from './exercise.js';
+import { action } from './stage.js';
 import { h, put, btn, iconBtn, icon, modal, toast, confirmBox, dayInput } from './dom.js';
 import { rowOf, peopleCsv, tasksCsv } from './table.js';
 import { saveCalendar } from './sendbox.js';
@@ -32,7 +34,7 @@ export class Track {
     put(this.pickFlow, h('option', { value: '' }, t('track.allflows')), used.map((s) => h('option', { value: s.doc.id, selected: s.doc.id === this.flow }, s.doc.title)));
     put(this.tabs, ['', 'late', 'today', 'stuck', 'done'].map((k) => h('button', { type: 'button', 'data-k': 'tab-' + k, 'aria-pressed': String(this.state === k), onclick: () => { this.state = k; this.draw(); } }, t(k ? 'state.' + k : 'all') + ' ' + (k ? scope.filter(Track.is[k]).length : scope.length))));
     this.sum.textContent = all.length ? t('track.sum', { n: l.length, late: l.reduce((a, r) => a + r.p.late, 0), today: l.reduce((a, r) => a + r.p.today, 0), stuck: l.filter((r) => r.p.stuck.length).length }) : '';
-    put(this.body, !all.length ? h('div.none-yet', null, h('b', null, t('track.none')), h('p', null, t('track.none.tip'))) : !l.length ? h('div.none-yet', null, t('track.nohit')) : this.table(l));
+    put(this.body, this.sets.filter(x=>x.doc.structure&&(!this.flow||x.doc.id===this.flow)&&(x.runs.length||this.flow)).map(x=>h('div.labrow',null,x.doc.title,action('analysis',()=>results(x,this.app)))),!all.length ? h('div.none-yet', null, h('b', null, t('track.none')), h('p', null, t('track.none.tip'))) : !l.length ? h('div.none-yet', null, t('track.nohit')) : this.table(l));
     if (active) this.el.querySelector(`[data-k="${active}"]`)?.focus();
   }
   table(l) {

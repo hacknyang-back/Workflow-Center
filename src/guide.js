@@ -59,6 +59,7 @@ export class Guide {
       if (sub) units.push(unit(h('div.g-part', { id: 'g-' + doc.id }, h('small', null, t('block.flow')), h('h2', null, doc.title), doc.summary && h('p', null, doc.summary), this.picture(doc, 300)), { fresh: true, keep: true }));
       list.forEach((c, i) => {
         const { n } = c, o = outs(doc, n.id), after = list[i + 1]?.n; units.push(unit(h('div.g-h', { id: idOf(doc, n), class: 'c-' + n.color }, h('span.g-no', null, c.no || icon(n.kind === 'branch' ? 'branch' : n.kind, 18)), h('h3', null, n.kind === 'branch' && h('small', null, t('kind.branch') + ' '), n.title || t('node.untitled')), n.sub && h('span.g-sub', null, n.sub)), { keep: true, fresh: i === 0 && !sub }));
+        if(n.handoff)for(const [k,v] of Object.entries(n.handoff))if(v)units.push(unit(h('p',null,h('b',null,t('lab.'+k)),' · '+v)));
         for (const b of n.blocks) this.blockUnits(b, units, answers, doc, n, c);
         if (n.kind === 'branch' || o.length > 1) units.push(unit(h('ul.g-ways', null, o.map((e) => h('li', null, h('span.g-way', null, e.label || t('guide.next')), h('span', null, this.target(at, doc, e.to)))))));
         else if (o.length === 1 && o[0].to !== after?.id) units.push(unit(h('p.g-next', null, t('guide.next') + ': ', this.target(at, doc, o[0].to)))); else if (!o.length && !n.blocks.length && n.kind === 'step') units.push(unit(h('p.dim', null, t('pane.end')))); units.push(unit(null, { cls: 'gap' }));

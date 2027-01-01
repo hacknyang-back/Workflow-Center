@@ -1,5 +1,7 @@
 // 만드는 사람이 쓰는 화면
 import './look.js';
+import { studio } from './studio.js';
+import { action, play } from './stage.js';
 import { h, btn, iconBtn, icon, modal, toast, menuBtn, confirmBox } from './dom.js';
 import { addWords, t } from './i18n.js';
 import { WORDS_APP } from './words-app.js';
@@ -74,12 +76,13 @@ const app = {
   bar(doc, mode, at, extra = []) {
     const mine = !isExample(doc.id), seg = (k, name, ic, fn) => h('button', { type: 'button', 'aria-pressed': String(mode === k), onclick: fn }, icon(ic, 17), h('span', null, name));
     return h('header.bar', null, this.logo(), h('strong.dt', null, resolve(doc).title), extra[0], h('div.sp'), extra[1],
+      mode==='edit' ? action('studio',()=>studio(this.view),{class:'wide-only'}) : doc.structure && action('play',()=>play(doc),{class:'wide-only'}),
       mine ? h('div.seg', { role: 'group', 'aria-label': t('bar.view') }, seg('read', t('bar.read'), 'page', () => mode !== 'read' && this.read(doc.id, at())), seg('edit', t('bar.edit'), 'pen', () => mode !== 'edit' && this.edit(doc.id, at()))) : btn(t('take'), { onclick: () => this.copy(doc) }, 'pen'),
       h('button.btn.wide-only', { type: 'button', onclick: () => this.present(doc, at()) }, icon('show', 18), h('span', null, t('show.name'))),
       btn(t('out'), { class: 'main', onclick: () => { this.view.flush?.(); this.exportBox(doc); } }, 'out'),
       menuBtn(t('more'), () => this.tools(doc, mode, at)));
   },
-  tools(doc, mode, at) { return [['show', t('show.name'), () => this.present(doc, at())], ['book', t('guide'), () => this.guide(doc)], !isExample(doc.id) && ['history', t('past'), () => this.past(doc.id)], ['table', t('track.of'), () => this.track(doc.id)], ['find', t('find'), () => this.find(), 'Ctrl+K'], ['look', t('look.title'), () => this.settings()]]; },
+  tools(doc, mode, at) { return [mode==='edit'&&['flow',t('lab.studio'),()=>studio(this.view)], doc.structure&&['show',t('lab.play'),()=>play(doc)], ['show', t('show.name'), () => this.present(doc, at())], ['book', t('guide'), () => this.guide(doc)], !isExample(doc.id) && ['history', t('past'), () => this.past(doc.id)], ['table', t('track.of'), () => this.track(doc.id)], ['find', t('find'), () => this.find(), 'Ctrl+K'], ['look', t('look.title'), () => this.settings()]]; },
   settings() { settingsBox({ onLang: () => this.route() }); },
   find() { if (document.querySelector('.find-box')) return; findBox(async () => [...(await store.loadAll()).map(resolve), ...TEMPLATES], (id, node) => this.read(id, node)); },
   async present(doc, at = null) {
@@ -109,7 +112,7 @@ const app = {
   async track(flow = '') { await this.load(async () => true); this.hash('#track'); document.title = t('track'); this.show((el) => new Track(el, this, { load: () => this.trackData() }, { flow }), h('header.bar', null, this.logo(), h('strong.dt', null, t('track')))); },
   async trackData() {
     const runs = new Map((await store.rawRuns()).map((r) => [r.id, r.runs])), docs = [...await store.loadAll(), ...TEMPLATES.filter((d) => runs.get(d.id)?.length)], out = [];
-    for (const d of docs) { const subs = await this.subsOf(d), look = resolve(d), kids = new Map([...subs].map(([k, x]) => [k, resolve(x)])); out.push({ doc: look, subs: kids, runs: (runs.get(d.id) || []).filter(r=>!r.edition||r.edition===d.structure?.edition).map((r) => normalizeRun(r, d, subs)) }); } return out;
+    for (const d of docs) { const subs = await this.subsOf(d), look = resolve(d), kids = new Map([...subs].map(([k, x]) => [k, resolve(x)])); out.push({ doc: look, subs: kids, archived:(runs.get(d.id)||[]).filter(r=>r.edition&&r.edition!==d.structure?.edition).length, runs: (runs.get(d.id) || []).filter(r=>!r.edition||r.edition===d.structure?.edition).map((r) => normalizeRun(r, d, subs)) }); } return out;
   },
   changeRun(id, run, fn) { return store.changeRun(id, run, fn).catch(() => this.full()); },
   dropRun(id, run) { return store.dropRun(id, run).catch(() => this.full()); },

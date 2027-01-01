@@ -1,4 +1,6 @@
 // 흐름을 그리고 고치는 화면
+import { structure } from './structure.js';
+import { duties } from './exercise.js';
 import { h, put, btn, iconBtn, icon, pathIcon, rich, modal, toast, dropUndo } from './dom.js';
 import { Board, zoomBar } from './board.js';
 import { openPage, sizeText } from './blocks.js';
@@ -156,6 +158,9 @@ export class Editor {
       n.kind === 'step' && h('div.row2', null, this.text('n-sub', t('ed.sub'), n.sub, (v) => { n.sub = v; }, { max: 40, key: 'su' + n.id, ph: t('ed.sub.ph') }), h('div.f', null, h('span.lb', null, t('ed.icon')), h('button.pick-icon', { type: 'button', 'aria-label': t('ed.icon.change', { n: iconName(n.icon) }), style: { '--c': COLORS[n.color] }, onclick: () => this.iconBox(n) }, pathIcon(ICONS[n.icon][1], 22)))),
       (n.kind === 'step' || n.kind === 'branch') && this.colors(n.color, (c) => { n.color = c; }),
       n.kind === 'branch' && h('div.f', null, h('h3', null, t('ed.ways')), h('div.ways-edit', null, o.map((e, i) => h('div', null, this.text('w-' + e.id, t('ed.way.n', { n: i + 1 }), e.label, (v) => { e.label = v; }, { max: 30, key: 'la' + e.id, hide: true, ph: t('ed.way.ph') }), this.toPick(e), iconBtn('x', t('ed.way.del'), { onclick: () => this.change(() => { this.doc.edges = this.doc.edges.filter((x) => x !== e); }) })))), h('div.inline', null, btn(t('ed.way.add'), { class: 'small', onclick: () => this.addNext(n.id) }, 'plus'), this.wayPick(n))),
+      !note && h('details',null,h('summary',null,t('lab.handoff')+' · '+t('lab.teacher')),
+        h('label.ck',null,h('input',{type:'checkbox',checked:n.private,onchange:e=>set(()=>{this.doc.structure ||= structure();n.private=e.target.checked;})}),t('lab.private')),
+        duties.map(k=>this.text('work-'+k,t('lab.'+k),n.handoff?.[k]||'',v=>{this.doc.structure ||= structure();(n.handoff ||= {})[k]=v;},{area:true,max:400,key:n.id+k}))),
       !note && h('div.f', null, h('h3', null, t('ed.content')), n.blocks.map((b, i) => this.blockBox(n, b, i)), h('div.adds', null, adds().map(([type, ic, name]) => h('button', { type: 'button', disabled: n.blocks.length >= MAX.blocks, onclick: () => { if (type === 'file') return this.chooseFile(n.id); if (type === 'flow') return this.flowBox(n); const b = blankBlock(type); set(() => { n.blocks.push(b); }); this.side.querySelector(`[data-block="${b.id}"]`)?.querySelector('textarea,input')?.focus(); this.side.querySelector(`[data-block="${b.id}"]`)?.scrollIntoView({ block: 'nearest' }); } }, icon(ic, 20), h('span', null, name)))))];
   }
   // 하위 흐름 고르기: 내 흐름 가운데 고르거나 새로 만든다

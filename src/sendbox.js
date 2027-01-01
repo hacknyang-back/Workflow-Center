@@ -8,7 +8,7 @@ import { t } from './i18n.js';
 
 // set(fn): 이름이나 시작일을 여기서 적으면 기록에도 남긴다
 export function sendBox(doc, subs, run, set = null) {
-  const ck = (id, on) => h('input', { type: 'checkbox', id, checked: on, onchange: () => draw() }), name = ck('send-name', !doc.structure), times = ck('send-times', false), answers = ck('send-answers', false), view = h('div.preview', { role: 'status' }), hasQuiz = !!doc.structure || doc.nodes.some((n) => n.blocks.some((b) => b.type === 'quiz'));
+  const ck = (id, on) => h('input', { type: 'checkbox', id, checked: on, onchange: () => draw() }), name = ck('send-name', false), times = ck('send-times', false), answers = ck('send-answers', false), view = h('div.preview', { role: 'status' }), hasQuiz = !!doc.structure || doc.nodes.some((n) => n.blocks.some((b) => b.type === 'quiz'));
   const file = () => toRunFile(doc, subs, run, { name: name.checked, times: times.checked, answers: answers.checked });
   const who = h('input#send-who', { type: 'text', maxlength: 40, value: run.name, oninput: () => { const v = who.value; run.name = v; set?.((r) => { r.name = v; }); draw(); } }), day = dayInput({ id: 'send-day', value: run.start }, (v) => { run.start = v; set?.((r) => { r.start = v; }); draw(); }), warn = h('p.warn', { role: 'status' });
   // 하위 흐름까지 모아 이름으로 적는다
