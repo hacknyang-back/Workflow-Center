@@ -1,3 +1,27 @@
+# 0.8 후보 검증
+
+## 기존 견본의 근거
+
+2027-01-02에 업무 견본 20개와 제품 안내 13개를 기존 시험에 포함하고, 13개 제품의 공개 최신 릴리스를 다시 대조했다. 아래 표의 설치·갱신 방식은 각 견본에서 확인할 항목이다. 다른 제품을 설치하거나 실행하지 않았다. 이전 조사 이후 버전이 바뀐 네 제품의 안내와 근거를 갱신했다. 나머지 아홉 편은 공개판이 같은 것을 확인했고 기존 문서 확인일을 유지했다. 스냅의 개발 중 형식을 이용한 반입 시험은 정식 SCC 릴리스 기능 확인과 구분한다.
+
+| 제품 | 공식 공개판 | 설치·갱신 때 살필 일 | 대조 결과 |
+|---|---|---|---|
+| LAC | [v1.4.0](https://github.com/hacknyang-back/Linux-Administration-Center-LAC/releases/tag/v1.4.0) | 설치 폴더와 현재 판을 먼저 확인하고 버전별 갱신 경로를 구분 | 안내 갱신 |
+| DAC | [v0.5.0](https://github.com/hacknyang-back/Docker-Administration-Center-DAC/releases/tag/v0.5.0) | 실습 VM에 소스 설치. 새 폴더로 옮길 때 데이터와 도우미 조건 확인 | 공개판 동일 |
+| KAC | [v0.8.0](https://github.com/hacknyang-back/Kubernetes-Administration-Center-KAC/releases/tag/v0.8.0) | 소스와 화면을 빌드하고 샘플 모드에서 확인. 검증되지 않은 운영 연결은 제외 | 공개판 동일 |
+| FAC | [v0.7.0](https://github.com/hacknyang-back/Firewall-Administration-Center-FAC/releases/tag/v0.7.0) | 시험 VM 설치와 진단. 갱신 전 스냅샷과 콘솔 확보 | 공개판 동일 |
+| KSC | [v1.7.2](https://github.com/hacknyang-back/Kali-Security-Center-KSC/releases/tag/v1.7.2) | 실행 스크립트로 시작·중지. 갱신 태그와 권한 확인 | 공개판 동일 |
+| SOC | [v1.5.0](https://github.com/hacknyang-back/Security-Operations-Center-SOC/releases/tag/v1.5.0) | Manager와 콘솔 설치를 구분. 갱신 묶음 경로와 DB 백업 확인 | 안내 갱신 |
+| ITOC | [v1.3.0](https://github.com/hacknyang-back/IT-Operations-Center-ITOC/releases/tag/v1.3.0) | 서버 배포 묶음 설치. 대상 태그와 진단 결과 확인 | 공개판 동일 |
+| DBOC | [v1.5.0-maestro](https://github.com/hacknyang-back/Database-Orchestration-Center-DBOC/releases/tag/v1.5.0-maestro) | 서비스 설치와 소스 실행을 구분. 갱신 전 비밀값이 든 백업 보호 | 공개판 동일 |
+| SAC | [v0.7.2](https://github.com/hacknyang-back/Security-Assessment-Center-SAC/releases/tag/v0.7.2) | 릴리스 묶음과 소스 빌드를 구분. 갱신 후 회귀 근거 재확인 | 공개판 동일 |
+| DFC | [v0.7.0](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/releases/tag/v0.7.0) | Ubuntu 판별 설치. 서버 정지와 데이터 백업 후 태그 확인 | 안내 갱신 |
+| TAC | [v1.7.1](https://github.com/hacknyang-back/Terminal-Access-Center-TAC/releases/tag/v1.7.1) | 설치판과 단일 파일을 구분. 전송이 끝난 뒤 해당 방식으로 교체 | 안내 갱신 |
+| SCC | [v0.2.0](https://github.com/hacknyang-back/SCC/releases/tag/v0.2.0) | ZIP을 별도 폴더에 푼 뒤 기존 트레이 앱 종료와 새 실행본 확인 | 공개판 동일 |
+| MAO | [v0.5.0](https://github.com/hacknyang-back/Multi-Agent-Orchestrator-MAO/releases/tag/v0.5.0) | Ubuntu 22.04에서 모의 워커로 확인. 갱신 때 원장 형식과 사본 확인 | 공개판 동일 |
+
+---
+
 # 교육 개선 브랜치 검증
 
 ## 회귀 시험과 호환성
