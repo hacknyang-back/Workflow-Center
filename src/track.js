@@ -34,7 +34,7 @@ export class Track {
     put(this.pickFlow, h('option', { value: '' }, t('track.allflows')), used.map((s) => h('option', { value: s.doc.id, selected: s.doc.id === this.flow }, s.doc.title)));
     put(this.tabs, ['', 'late', 'today', 'stuck', 'done'].map((k) => h('button', { type: 'button', 'data-k': 'tab-' + k, 'aria-pressed': String(this.state === k), onclick: () => { this.state = k; this.draw(); } }, t(k ? 'state.' + k : 'all') + ' ' + (k ? scope.filter(Track.is[k]).length : scope.length))));
     this.sum.textContent = all.length ? t('track.sum', { n: l.length, late: l.reduce((a, r) => a + r.p.late, 0), today: l.reduce((a, r) => a + r.p.today, 0), stuck: l.filter((r) => r.p.stuck.length).length }) : '';
-    put(this.body, this.sets.filter(x=>x.doc.structure&&(!this.flow||x.doc.id===this.flow)&&(x.runs.length||this.flow)).map(x=>h('div.labrow',null,x.doc.title,action('analysis',()=>results(x,this.app)))),!all.length ? h('div.none-yet', null, h('b', null, t('track.none')), h('p', null, t('track.none.tip'))) : !l.length ? h('div.none-yet', null, t('track.nohit')) : this.table(l));
+    put(this.body, this.sets.filter(x=>x.doc.structure&&(!this.flow||x.doc.id===this.flow)&&(x.runs.length||x.archived||this.flow)).map(x=>h('div.labrow',null,x.doc.title,action('analysis',()=>results(x,this.app)))),!all.length ? h('div.none-yet', null, h('b', null, t('track.none')), h('p', null, t('track.none.tip'))) : !l.length ? h('div.none-yet', null, t('track.nohit')) : this.table(l));
     if (active) this.el.querySelector(`[data-k="${active}"]`)?.focus();
   }
   table(l) {
@@ -53,7 +53,7 @@ export class Track {
   }
   addBox() {
     const flows = this.sets.map((s) => s.doc).sort((a, b) => compare(a.title, b.title)), name = h('input#add-name', { type: 'text', maxlength: 40 }), start = h('input#add-start', { type: 'date', value: dayKey(new Date()) }), flow = h('select#add-flow', null, flows.map((d) => h('option', { value: d.id, selected: d.id === this.flow }, d.title)));
-    const add = async () => { if (!name.value.trim()) return name.focus(); const r = blankRun(name.value.trim()); if (/^20/.test(start.value) && parseDay(start.value)) r.start = start.value; r.sent = NO_TIME; await this.app.changeRun(flow.value, r); d.close(); this.reload(); };
+    const add = async () => { if (!name.value.trim()) return name.focus(); const r = blankRun(name.value.trim()); if (/^20/.test(start.value) && parseDay(start.value)) r.start = start.value; r.sent = NO_TIME; const chosen=flows.find(x=>x.id===flow.value);if(chosen?.structure)r.edition=chosen.structure.edition;await this.app.changeRun(flow.value, r); d.close(); this.reload(); };
     const f = (el, label) => h('div.f', null, h('label', { for: el.id }, label), el), d = modal(t('track.add'), [f(name, t('run.name')), f(flow, t('track.which')), f(start, t('run.start')), h('p.dim', null, t('track.add.tip'))], [btn(t('cancel'), { class: 'ghost', onclick: () => d.close() }), btn(t('track.add.ok'), { class: 'main', onclick: add })]); name.focus();
   }
   csvBox() {

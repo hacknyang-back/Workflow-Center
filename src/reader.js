@@ -48,7 +48,8 @@ export class Reader {
 
   // ── 기록 ──
   // fn 은 지금 보는 흐름의 기록(하위 흐름이면 그 흐름의 것)을 고친다. 저장할 때 저장된 기록에도 똑같이 한 번 더 한다.
-  change(fn, { quiet = false, whole = false } = {}) { this.touched = true; if(this.top.structure)this.run.edition=this.top.structure.edition; const id = this.doc.id, top = this.top.id, all = whole ? fn : (r) => fn(partOf(r, id, top)); all(this.run); if (!this.runs.includes(this.run)) this.runs.unshift(this.run); this.keeper?.change(this.run, all, this.runs); if (!quiet) this.refresh(); }
+  change(fn, { quiet = false, whole = false } = {}) { this.touched = true; if(this.top.structure)this.run.edition=this.top.structure.edition; const id = this.doc.id, top = this.top.id, edition=this.doc.structure?.edition;
+    const all = whole ? fn : (r) => {const p=partOf(r,id,top);if(edition)p.edition=edition;fn(p);}; all(this.run); if (!this.runs.includes(this.run)) this.runs.unshift(this.run); this.keeper?.change(this.run, all, this.runs); if (!quiet) this.refresh(); }
   badge(n) { const l = tasksOf(n).filter((x) => x.text.trim()), k = l.filter((x) => this.part.done[x.id]).length; return { n: k, of: l.length, done: l.length > 0 && k === l.length }; }
   isDone(n) { if (this.part.stuck?.[n.id] || needsRetry(n, this.part)) return false; const b = this.badge(n); return b.of ? b.done : !!this.part.seen[n.id]; }
   refresh() { // 체크할 때: 읽던 자리를 잃지 않게 오른쪽은 다시 그리지 않는다
@@ -128,7 +129,7 @@ export class Reader {
   }
   drawPane() {
     const n = this.by.get(this.cur); this.pane.scrollTop = 0; this.pane.className = 'pane c-' + (n?.color || 'teal'); if (!n) return this.drawIntro();
-    const ctx = { run: this.part, start: this.run.start, change: (f) => this.change(f), subs: this.subs, enter: (id) => this.enter(id), subProgress: (d) => progress(d, { ...partOf(this.run, d.id, this.top.id), start: this.run.start, subs: this.run.subs }, undefined, this.subs) };
+    const ctx = { run: this.part, start: this.run.start, change: (f) => this.change(f), subs: this.subs, enter: (id) => this.enter(id), subProgress: (d) => progress(d, { ...(this.run.subs?.[d.id]||blankRun()), start: this.run.start, subs: this.run.subs }, undefined, this.subs) };
     const blocks = n.blocks.map((b) => showBlock(b, ctx)).filter(Boolean), diff = this.changes?.list.filter((c) => c.doc === this.doc.id && c.node === n.id);
     put(this.pane, h('div.pane-head', null, h('div', null, (n.kind !== 'step' || n.sub) && h('span.kind', null, n.kind === 'step' ? n.sub : kindName(n.kind)), h('h2', null, n.title || t('node.untitled'))), iconBtn('x', t('close'), { onclick: () => { this.stop(); this.leave(); } })),
       diff?.length > 0 && h('p.changed-note', null, h('b', null, t(diff[0].kind === 'new' ? 'since.new' : 'since.changed')), ' ', diff.map((c) => c.what).filter(Boolean).join(', ')),

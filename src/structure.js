@@ -8,7 +8,7 @@ export const states = ['unknown','ok','fail'];
 export const sources = ['example','measurement','imported','estimate','unknown'];
 export const limits = { items: 1000, wires: 2000, scenes: 300, marks: 200 };
 export const structure = () => ({ edition: uid('v'), items: [], wires: [], scenes: [] });
-export const item = (name, i) => ({ id: uid('p'), name, role: 'service', detail: '', x: i%4*295, y: Math.floor(i/4)*180, zone: '', fixed: false, folded: false });
+export const item = (name, i) => ({ id: uid('p'), name, role: 'service', detail: '', x: (i%4+4*Math.floor(i/400))*295, y: Math.floor(i%400/4)*180, zone: '', fixed: false, folded: false });
 export const wire = (from,to,name) => ({ id: uid('w'), from, to, name, role:'request' });
 export const scene = (name) => ({ id: uid('s'), name, question:'', conclusion:'', evidence:'', source:'example', notes:'', time:'', step:'', marks:[], review:false });
 export const mark = (ref,beat=1,state='unknown') => ({ref,beat,state});
@@ -32,6 +32,7 @@ export function readStructure(raw,doc,{str,num}) {
   const refs = new Set(ids), steps=new Set(doc.nodes.map(n=>n.id));
   a.scenes=list(raw.scenes,limits.scenes).map(s=>{
     if(!s)invalid();const marks=list(s?.marks,limits.marks).map(m=>mark(id(m?.ref),Number.isInteger(m.beat)&&m.beat>0&&m.beat<=limits.marks?m.beat:invalid(),one(m.state,states)));
+    if(marks.some((m,i)=>i>0&&m.beat<marks[i-1].beat))invalid();
     const step=s.step?id(s.step):'';
     return {id:unique(s.id), name:str(s.name,80),question:str(s.question,300),conclusion:str(s.conclusion,400),
       evidence:str(s.evidence,2000,true),source:one(s.source,sources),notes:str(s.notes,2000,true),time:str(s.time,40),

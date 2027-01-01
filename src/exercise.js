@@ -10,7 +10,7 @@ export function exercise(reader,n){
   const saved=reader.part.observations?.[n.id]||{};
   const set=(key,v)=>reader.change(r=>{const note=(r.observations ||= {})[n.id] ||= {};note[key]=v;},{quiet:key!=='status'});
   const input=k=>h('label.labfield',null,L(k==='next'?'followup':k),h('textarea',{rows:2,maxlength:k==='reason'?400:300,value:saved[k]||'',oninput:e=>set(k,e.target.value)}));
-  return h('section.beat',null,scene&&action('play',()=>{reader.stop();play(reader.doc,scene.id);}),
+  return h('section.beat',null,scene&&action('play',()=>{reader.stop();play(reader.doc,scene.id,id=>reader.go(id));}),
     n.handoff&&duties.map(k=>n.handoff[k]&&h('div',null,h('b',null,L(k)),' · '+n.handoff[k])),
     h('details',{open:!!saved.status},h('summary',null,L('observe')),h('p.dim',null,L('selfReport')),input('prediction'),
       choose('state',[['','—'],...['observed','unknown','help'].map(k=>[k,L(k)])],saved.status||'',v=>set('status',v)),
@@ -41,8 +41,16 @@ export function summarize(doc,runs){
 }
 export function results({doc,runs,archived},app){
   const {submitted,pending,rows}=summarize(doc,runs);
-  modal(L('analysis'),[h('p',null,L('received')+' '+submitted+' · '+L('pending')+' '+pending+' · '+L('archive')+' '+archived),
-    h('p.dim',null,L('denominator')),action('cohort',()=>app.copy(doc,false).then(()=>app.view.reload())),
+  const dlg=modal(L('analysis'),[h('p',null,L('received')+' '+submitted+' · '+L('pending')+' '+pending+' · '+L('archive')+' '+archived),
+    h('p.dim',null,L('denominator')),action('cohort',async e=>{
+      const button=e.currentTarget;button.disabled=true;
+      try {
+        const original=await app.get(doc.id);
+        if(!original)return;
+        const id=await app.copy(original,false);
+        if(id){dlg.close();await app.edit(id);}
+      }finally{button.disabled=false;}
+    }),
     rows.map(r=>{
       const scene=doc.structure.scenes.find(x=>x.step===r.n.id);
       return h('div.beat',null,h('b',null,r.n.title),t('lab.stats',r),scene&&action('play',()=>play(doc,scene.id)));

@@ -1,7 +1,7 @@
 import { normalize, MAX, uid, stamp } from './model.js';
 import { structure } from './structure.js';
 import { resolve } from './vars.js';
-import { getFile, toBase64, useFiles } from './files.js';
+import { getFile, toBase64 } from './files.js';
 import { cleanImage } from './material.js';
 import { h, modal, toast, put } from './dom.js';
 import { action, L } from './stage.js';
@@ -38,8 +38,18 @@ export function publication(input,send){
     accepted.checked=false;
     put(info,h('p',null,t('lab.includes',{n:d.nodes.length,s:d.structure.scenes.length,f:images.filter(x=>x.check.checked).length})),
       h('p.dim',null,L('excluded')),h('p.warn',null,L('grading')));
-    put(body,h('details',null,h('summary',null,L('content')),
-      h('pre',{style:{'white-space':'pre-wrap','overflow-wrap':'anywhere'}},JSON.stringify(d,null,2))));
+    const details=(k,build)=>{
+      const box=h('details',null,h('summary',null,L(k)));
+      box.ontoggle=()=>{
+        if(!box.open||box.childElementCount>1)return;
+        box.append(h('pre',{style:{'white-space':'pre-wrap','overflow-wrap':'anywhere'}},JSON.stringify(build(),null,2)));
+      };
+      return box;
+    };
+    put(body,h('details',null,h('summary',null,L('contents')),
+      d.nodes.map(n=>h('div',null,n.title,' · ',n.blocks.length)),
+      d.edges.filter(e=>e.label).map(e=>h('div',null,'→ '+e.label))),
+      details('content',()=>d),details('practiceReview',()=>studentCopy(src,true)));
   }
   async function output(k){
     if(busy||!ready||!accepted.checked)return toast(L('approve'));
@@ -52,8 +62,8 @@ export function publication(input,send){
         copy.nodes.find(n=>n.id===node).blocks.push({id:uid('b'),type:'file',name,file:id,size:blob.size});
         cache.set(id,blob);if(k!=='sheet')files[id]=await toBase64(blob);
       }
-      if(k==='sheet')useFiles(cache);
-      if(await send(k,copy,files))dlg.close();
+      if(!dlg.open)return;
+      if(await send(k,copy,files,cache))dlg.close();
     }catch(e){toast(e.message);}finally{busy=false;}
   }
   dlg.addEventListener('close',()=>urls.forEach(x=>URL.revokeObjectURL(x)));
@@ -61,7 +71,7 @@ export function publication(input,send){
   (async()=>{
     let bytes=0,count=0;
     for(const n of src.nodes)if(!n.private)for(const b of n.blocks){
-      if(b.type!=='file'||!/.(png|jpe?g)$/i.test(b.name))continue;
+      if(b.type!=='file'||!/\.(png|jpe?g)$/i.test(b.name))continue;
       if(!dlg.open)return;
       if(++count>40||bytes>=MAX.files){review.append(L('limit'));ready=true;return;}
       try{

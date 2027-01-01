@@ -37,7 +37,7 @@ export function showBlock(b, ctx) {
         h('button', { type: 'button', 'aria-pressed': String(a === i),
           class: a !== i || b.deferred ? '' : ok ? 'right' : 'wrong', disabled: !run,
           onclick: () => {
-            change((r) => { r.answers[b.id] = i; if(b.keys)(r.choices ||= {})[b.id]=b.keys[i]; const history = (r.attempts ||= {})[b.id] ||= []; history.push(i); if(history.length>20) history.shift(); });
+            change((r) => { r.answers[b.id] = i; if(b.keys)(r.choices ||= {})[b.id]=b.keys[i]; const history = (r.attempts ||= {})[b.id] ||= []; history.push(i); if(history.length>20) history.shift(); if(b.keys)(r.attemptKeys ||= {})[b.id]=history.map(j=>b.keys[j]); });
             draw();
             box.querySelector('[aria-pressed=true]')?.focus({ preventScroll: true });
           } }, h('span', null, o), a === i && !b.deferred && icon(ok ? 'check' : 'x', 18))),

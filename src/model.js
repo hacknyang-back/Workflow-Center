@@ -210,7 +210,11 @@ function normalizePart(raw, doc, run) {
       run.answers[b.id] = choice;
       if(b.keys)(run.choices ||= {})[b.id]=b.keys[choice];
       if (budget && Array.isArray(r.attempts?.[b.id])) {
-        (run.attempts ||= {})[b.id]=r.attempts[b.id].slice(-20).filter(k=>Number.isInteger(k)&&k>=0&&k<b.options.length);
+        const order=r.attemptKeys?.[b.id];
+        const indexes=b.keys&&Array.isArray(order)?order.slice(-20).map(id=>b.keys.indexOf(id)):r.attempts[b.id].slice(-20);
+        const valid=indexes.filter(k=>Number.isInteger(k)&&k>=0&&k<b.options.length);
+        (run.attempts ||= {})[b.id]=valid;
+        if(b.keys)(run.attemptKeys ||= {})[b.id]=valid.map(i=>b.keys[i]);
         budget--;
       }
     }
@@ -219,6 +223,12 @@ function normalizePart(raw, doc, run) {
   return lost;
 }
 // subs: 이 흐름에서 갈 수 있는 하위 흐름들(id 에서 문서로)
+// No edition on a pre-classroom record means it belongs to the original procedure.
+export function sameEdition(r,doc,subs=null){
+  if(r.edition!==doc.structure?.edition)return false;
+  for(const [id,d] of subs||[])if(r.subs?.[id]&&r.subs[id].edition!==d.structure?.edition)return false;
+  return true;
+}
 export function normalizeRun(raw, doc, subs = null) {
   const r = obj(raw), run = blankRun(str(r.name, 40)); let lost;
   if (isId(r.id)) run.id = r.id;

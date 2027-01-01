@@ -17,8 +17,8 @@ const unit = (el, o = {}) => ({ el: h('div.u', { class: o.cls || '' }, el), ...o
 const idOf = (doc, n) => `g-${doc.id}-${n.id}`;
 
 export class Guide {
-  constructor(doc, { subs = new Map(), kind = 'manual', run = null, onClose = () => {} } = {}) {
-    Object.assign(this, { doc, subs, kind, run, onClose, start: '', label: t('guide.label') }); this.urls = []; this.back0 = document.activeElement; this.title0 = document.title;
+  constructor(doc, { subs = new Map(), kind = 'manual', worksheet = false, images = null, run = null, onClose = () => {} } = {}) {
+    Object.assign(this, { doc, subs, kind, run, worksheet, images, onClose, start: '', label: t(worksheet?'lab.paper':'guide.label') }); this.urls = []; this.back0 = document.activeElement; this.title0 = document.title;
     this.tabs = h('div.tabs', { role: 'group', 'aria-label': t('guide.kinds') }); this.sheets = h('div.sheets', { tabindex: '0', 'aria-label': t('guide.preview') }); this.say = h('span.dim', { role: 'status' });
     this.name = h('input', { type: 'text', maxlength: 30, value: this.label, 'aria-label': t('guide.name'), title: t('guide.name'), onchange: () => { this.label = this.name.value.trim(); this.make(); } });
     this.day = dayInput({ 'aria-label': t('guide.start'), title: t('guide.start') }, (v) => { this.start = v; this.make(); });
@@ -31,7 +31,7 @@ export class Guide {
   // 글꼴과 그림을 먼저 읽어야 높이를 바르게 잴 수 있다
   async load() {
     this.pics = new Map(); const docs = this.docs(); await Promise.all(['400', '700'].map((w) => document.fonts.load(w + ' 15px "HN Guide Text"', '가A').catch(() => {})));
-    for (const b of docs.flatMap((d) => d.nodes).flatMap((n) => n.blocks)) if (b.type === 'file' && mimeOf(b.name).startsWith('image/') && !this.pics.has(b.file)) { const blob = await getFile(b.file); if (!blob) continue; const url = URL.createObjectURL(new Blob([blob], { type: mimeOf(b.name) })), im = new Image(); this.urls.push(url); im.src = url; try { await im.decode(); this.pics.set(b.file, { url, w: im.naturalWidth, h: im.naturalHeight }); } catch { /* 깨진 그림 */ } }
+    for (const b of docs.flatMap((d) => d.nodes).flatMap((n) => n.blocks)) if (b.type === 'file' && mimeOf(b.name).startsWith('image/') && !this.pics.has(b.file)) { if(this.gone)return; const blob = this.images ? this.images.get(b.file) : await getFile(b.file); if(this.gone)return; if (!blob) continue; const url = URL.createObjectURL(new Blob([blob], { type: mimeOf(b.name) })), im = new Image(); this.urls.push(url); im.src = url; try { await im.decode(); this.pics.set(b.file, { url, w: im.naturalWidth, h: im.naturalHeight }); } catch { /* 깨진 그림 */ } }
   }
   docs() { const out = [this.doc], seen = new Set([this.doc.id]); for (let i = 0; i < out.length; i++) for (const id of flowsOf(out[i])) if (this.subs.has(id) && !seen.has(id)) { seen.add(id); out.push(this.subs.get(id)); } return out; }
   async make() {
@@ -57,8 +57,8 @@ export class Guide {
 
   poster() {
     const a=this.doc.structure, {title}=indexOfStructure(a), pic=diagram(a,()=>{}).svg;
-    pic.style.height='520px';
-    const sheet=this.sheet([h('h1',null,this.doc.title),pic,h('ol',null,a.wires.slice(0,12).map(w=>h('li',null,title(w.id).slice(0,60)))),a.wires.length>12&&t('guide.more',{n:a.wires.length-12})],1,1);
+    pic.style.height='440px';pic.style.background='white';
+    const sheet=this.sheet([h('h1',null,this.doc.title),pic,h('ol',null,a.wires.slice(0,12).map(w=>h('li.g-wire',null,title(w.id)))),a.wires.length>12&&t('guide.more',{n:a.wires.length-12})],1,1);
     return [sheet];
   }
   manual() {
@@ -68,12 +68,22 @@ export class Guide {
       list.forEach((c, i) => {
         const { n } = c, o = outs(doc, n.id), after = list[i + 1]?.n; units.push(unit(h('div.g-h', { id: idOf(doc, n), class: 'c-' + n.color }, h('span.g-no', null, c.no || icon(n.kind === 'branch' ? 'branch' : n.kind, 18)), h('h3', null, n.kind === 'branch' && h('small', null, t('kind.branch') + ' '), n.title || t('node.untitled')), n.sub && h('span.g-sub', null, n.sub)), { keep: true, fresh: i === 0 && !sub }));
         if(n.handoff)for(const [k,v] of Object.entries(n.handoff))if(v)units.push(unit(h('p',null,h('b',null,t('lab.'+k)),' · '+v)));
+        if(this.worksheet){
+          const question=doc.structure?.scenes.find(s=>s.step===n.id)?.question;
+          if(question)units.push(unit(h('p',null,h('b',null,question)),{keep:true}));
+          units.push(unit(h('div.g-write',null,t('lab.prediction')),{keep:true}));
+        }
         for (const b of n.blocks) this.blockUnits(b, units, answers, doc, n, c);
+        if(this.worksheet){
+          // Keep the line for observations with the evidence it refers to.
+          units.at(-1).keep=true;
+          units.push(unit(h('div.g-write',null,t('lab.reason'))));
+        }
         if (n.kind === 'branch' || o.length > 1) units.push(unit(h('ul.g-ways', null, o.map((e) => h('li', null, h('span.g-way', null, e.label || t('guide.next')), h('span', null, this.target(at, doc, e.to)))))));
         else if (o.length === 1 && o[0].to !== after?.id) units.push(unit(h('p.g-next', null, t('guide.next') + ': ', this.target(at, doc, o[0].to)))); else if (!o.length && !n.blocks.length && n.kind === 'step') units.push(unit(h('p.dim', null, t('pane.end')))); units.push(unit(null, { cls: 'gap' }));
       });
     }
-    for(const s of this.doc.structure?.scenes||[])if(s.notes||s.time){
+    for(const s of this.doc.structure?.scenes||[])if(!this.worksheet&&(s.notes||s.time||s.evidence||s.conclusion)){
       units.push(unit(h('h3',null,t('lab.teacher')+' · '+s.time+' · '+s.name),{keep:true}));
       this.richUnits([s.notes,s.evidence,s.conclusion].filter(Boolean).join('\n'),units);
     }
@@ -95,7 +105,7 @@ export class Guide {
     if (b.type === 'page') { const head = b.title || t('block.page'); if (!b.text.trimStart().replace(/^#+\s*/, '').startsWith(head)) units.push(unit(h('h4.g-page', null, head), { keep: true })); return this.richUnits(b.text, units, 'inpage'); }
     if (b.type === 'tasks') { for (const x of b.tasks) if (x.text.trim()) units.push(unit(h('div.g-task', null, h('span.box'), h('span', null, x.text), h('small', null, [x.who, this.due(x)].filter(Boolean).join(', '))))); return; }
     if (b.type === 'link') { if (b.url) units.push(unit(h('p.g-link', null, h('b', null, b.title || t(isVideo(b.url) ? 'video.see' : 'foot.link')), h('br'), h('a', { href: b.url, target: '_blank', rel: 'noopener noreferrer' }, b.url)))); return; }
-    if (b.type === 'file') { const p = this.pics.get(b.file); units.push(unit(p ? h('figure.g-fig', null, h('img', { src: p.url, alt: b.name, width: Math.round(Math.min(INNER, p.w, (420 * p.w) / p.h)) }), h('figcaption', null, b.name)) : h('p.g-link', null, t('guide.file', { n: b.name, s: sizeText(b.size) })))); return; }
+    if (b.type === 'file') { const p = this.pics.get(b.file); units.push(unit(p ? h('figure.g-fig', null, h('img', { src: p.url, alt: b.name, width: Math.max(1, Math.round(Math.min(INNER, p.w, (420 * p.w) / p.h))), height: Math.max(1,Math.round(Math.min(420, p.h, (INNER*p.h)/p.w))) }), h('figcaption', null, b.name)) : h('p.g-link', null, t('guide.file', { n: b.name, s: sizeText(b.size) })))); return; }
     if (b.type === 'quiz') { units.push(unit(h('div.g-quiz', null, h('b', null, t('quiz.q') + '. ' + b.q), h('ol', null, b.options.map((o) => h('li', null, o))), h('small', null, t(b.deferred?'lab.deferred':'guide.answers.at'))))); if(!b.deferred) answers.push({ q: `${c.no ? c.no + '. ' : ''}${b.q}`, a: `${b.answer + 1}. ${b.options[b.answer]}`, why: b.why }); return; }
     if (b.type === 'flow') { const d = this.subs.get(b.flow); units.push(unit(h('p.g-next', null, t('block.flow') + ': ', h('b', null, b.title || d?.title || t('flow.missing')), ' ', d && this.ref('g-' + d.id)))); }
   }
@@ -137,15 +147,22 @@ export class Guide {
         const part = parts?.get(n);
         if (parts && !part) continue;
         const ts = tasksOf(n).filter((x) => x.text.trim());
-        if(n.handoff)for(const [k,v] of Object.entries(n.handoff))if(v)units.push(unit(h('p',null,h('b',null,t('lab.'+k)),' · '+v)));
+        const entries=Object.entries(n.handoff||{}).filter(([,v])=>v);
         const note=part?.observations?.[n.id];
-        if(note)for(const k of ['stop','next'])if(note[k])units.push(unit(h('p',null,h('b',null,t(k==='next'?'lab.followup':'lab.stop')),' · '+note[k])));
+        if(note)for(const k of ['stop','next'])if(note[k])entries.push([k==='next'?'followup':'stop',note[k]]);
         const label = h('b', null, (no ? no + '. ' : '') + (n.title || t('node.untitled')));
-        if (!ts.length && n.kind !== 'branch') {
+        if (!ts.length && !entries.length && n.kind !== 'branch') {
           if (n.kind === 'step') units.push(unit(h('div.c-row.one', null, box(), label, h('span', null, n.sub), h('span'))));
           continue;
         }
         units.push(unit(h('div.c-step', { class: 'c-' + n.color }, label, n.sub && h('small', null, ' ' + n.sub)), { keep: true }));
+        let line=[],len=0;
+        const flush=()=>{if(line.length)units.push(unit(h('div.g-duty',null,line),{keep:ts.length>0}));line=[];len=0;};
+        for(const [k,v] of entries){
+          if(len+v.length>80)flush();
+          line.push(h('span',null,h('b',null,t('lab.'+k)),' · '+v));len+=v.length;
+        }
+        flush();
         if (n.kind === 'branch') units.push(unit(h('div.c-row.ways', null, outs(doc, n.id).map((e) =>
           h('span', null, box(part?.picks[n.id] === e.id), ' ' + (e.label || doc.nodes.find((x) => x.id === e.to).title))))));
         for (const x of ts) units.push(unit(h('div.c-row', null, box(part?.done[x.id]), h('span', null, x.text),

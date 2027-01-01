@@ -37,7 +37,7 @@ try {
   };
   const start = () => {
     view?.destroy(); document.title = doc.title; let runs = loadRuns(doc, subs); if (!runs.length && got.run) runs = [got.run]; const host = h('main.host');
-    root.replaceChildren(h('header.bar', null, h('strong.dt', null, doc.title), h('div.sp'), doc.structure && action('play',()=>play(doc,'',id=>view.go(id))), menuBtn(t('more'), () => [doc.structure&&['open',t('lab.restoreRun'),restore],['show', t('show.name'), () => present(view.cur)], ['find', t('find'), find, 'Ctrl+K'], ['look', t('look.title'), () => settingsBox({ onLang: start })]])), host);
+    root.replaceChildren(h('header.bar', null, h('strong.dt', null, doc.title), h('div.sp'), doc.structure && action('play',()=>{view.stop();play(doc,'',id=>view.go(id));}), menuBtn(t('more'), () => [doc.structure&&['open',t('lab.restoreRun'),restore],['show', t('show.name'), () => present(view.cur)], ['find', t('find'), find, 'Ctrl+K'], ['look', t('look.title'), () => settingsBox({ onLang: start })]])), host);
     let told = false; const save = (all, gone) => { if (!saveRuns(doc, all, gone) && !told) { told = true; toast(t('viewer.nosave')); } };
     view = new Reader(host, doc, { subs, runs, keeper: { change: (run, fn, all) => save(all), drop: () => save([], loadRuns(doc, subs).map((r) => r.id)) }, changes: got.changes, onSend: (run) => { save(view.runs.includes(run) ? view.runs : [run, ...view.runs]); sendBox(doc, subs, run, (fn) => view.change(fn, { whole: true })); }, /* 번호를 남겨, 다시 보내도 같은 사람의 기록이 되게 한다 */ onCalendar: (run) => myCalendar(doc, subs, run) });
   };

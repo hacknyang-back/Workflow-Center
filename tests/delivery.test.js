@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { lesson } from '../src/examples/lessons.js';
-import { normalize, blankRun, normalizeRun, moveChoice, progress, activeNodes } from '../src/model.js';
+import { normalize, blankRun, normalizeRun, sameEdition, moveChoice, progress, activeNodes } from '../src/model.js';
 import { studentCopy } from '../src/publication.js';
 import { toHtml,readFile,toPlain } from '../src/share.js';
 import { toRunFile } from '../src/runfile.js';
@@ -31,9 +31,11 @@ test('학생 HTML과 편집 사본과 회신에 정답, 메모, 비공개 경로
 });
 test('응답 ID가 선택지와 함께 이동하고 답을 보내지 않으면 오답으로 보지 않는다',()=>{
  const d=lesson(1),n=d.nodes[1],q=n.blocks.find(x=>x.type==='quiz'),r=blankRun();
- r.answers[q.id]=1;
+ r.answers[q.id]=1;r.attempts={[q.id]:[0,1]};
+ assert.equal(sameEdition(r,d),false);
  const sent=toRunFile(d,null,r,{answers:true});
  moveChoice(q,1,0);const a=normalizeRun(sent.run,d);
+ assert.ok(sameEdition(sent.run,d));assert.deepEqual(a.attempts[q.id],[1,0]);
  assert.equal(q.answer,0);assert.equal(a.answers[q.id],0);assert.equal(progress(d,a).retry.length,0);
  assert.deepEqual(toRunFile(d,null,a).run.answers,{});
  assert.throws(()=>normalize({...d,nodes:[{...n,blocks:[{...q,keys:['x','x','y']}]}]}));

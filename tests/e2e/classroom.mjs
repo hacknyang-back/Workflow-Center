@@ -20,8 +20,9 @@ const download=async(p,q,file)=>{
  const [d]=await Promise.all([p.waitForEvent('download'),p.click(q)]);
  const path=resolve(dir,file);await d.saveAs(path);return path;
 };
+const imports=[];
 const choose=async(p,files,q='.news button:has-text("파일 열기")')=>{
- const [c]=await Promise.all([p.waitForEvent('filechooser'),p.click(q)]);await c.setFiles(files);
+ const [c]=await Promise.all([p.waitForEvent('filechooser'),p.click(q)]);const tick=performance.now();await c.setFiles(files);return tick;
 };
 const db=(p,store)=>p.evaluate(store=>new Promise((ok,no)=>{
  const req=indexedDB.open('hnflow-docs');req.onsuccess=()=>{const d=req.result,r=d.transaction(store).objectStore(store).getAll();r.onsuccess=()=>{d.close();ok(r.result);};r.onerror=no;};
@@ -61,11 +62,14 @@ async function workflow(p,cycle){
  }
  await p.click('.logo');await p.click('.home-tools >> text=진행 관리');
  for(let i=0;i<2;i++){
-  await choose(p,runs,'text=진행 파일 읽기');await p.waitForSelector('dialog .people');await p.keyboard.press('Escape');await p.waitForSelector('dialog',{state:'detached'});
+  const t=await choose(p,runs,'text=진행 파일 읽기');await p.waitForSelector('dialog .people');
+  imports.push(+(performance.now()-t).toFixed(1));await p.keyboard.press('Escape');await p.waitForSelector('dialog',{state:'detached'});
   assert.equal((await db(p,'runs')).find(x=>x.id===doc.id)?.runs.length,3);
  }
  await p.click(button('analysis'));assert.match(await p.textContent('dialog'),/막힘 2\/3 · 재도전 해결 1/);
- await p.locator('dialog '+button('play')).first().click();await p.keyboard.press('Escape');await p.keyboard.press('Escape');
+ await p.locator('dialog '+button('play')).first().click();await p.keyboard.press('Escape');
+ await p.click(button('cohort'));await p.waitForSelector('.editor');assert.equal((await db(p,'runs')).length,1);
+ const copies=await db(p,'docs');assert.equal(copies.length,2);assert.ok(copies.some(x=>x.id!==doc.id));
  await p.click('.logo');await p.click('.home-tools >> text=백업과 되살리기');
  const back=await download(p,'.bak-box .btn.main','archive.hnback');await p.keyboard.press('Escape');
  const q=await setup();await choose(q,back);await q.waitForSelector('.pickable');await q.click('dialog .btn.main');await q.waitForSelector('.acts.mine');
@@ -90,7 +94,7 @@ try{
   assert.deepEqual(errors,[]);assert.deepEqual(requests,[]);
   if(minutes)await p.waitForTimeout(Math.max(0,Math.min(until-Date.now(),25000-Date.now()+tick)));
  }
- const summary={runs:log.length,seconds:(Date.now()-start)/1000,errors,requests,first:log[0],last:log.at(-1)};
+ const summary={runs:log.length,imports,seconds:(Date.now()-start)/1000,errors,requests,first:log[0],last:log.at(-1)};
  console.log(summary);writeFileSync(resolve(dir,'summary.json'),JSON.stringify(summary));
  if(minutes>=60)assert.ok(log.length>=100);
 }catch(e){console.log(errors);await p?.screenshot({path:resolve(dir,'failure.png')});throw e;}

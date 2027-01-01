@@ -82,15 +82,17 @@ export function diagram(a,select,move){
 }
 export function play(doc,start='',jump){
   const a=doc.structure,{all,title}=indexOfStructure(a),scenes=a.scenes;
-  let at=scenes.findIndex(x=>x.id===start),beat=0,inspect='',compare='',zoom=[];
+  let at=scenes.findIndex(x=>x.id===start),beat=0,inspect='',compare='',zoom=[],probing=false;
   const side=h('article.labside',{'aria-live':'polite'}), nav=h('div.labrow'), top=h('div.labrow');
-  const map=diagram(a,id=>{inspect=id;draw();});
+  const inspectItem=id=>{inspect=id;draw();};
+  const map=diagram(a,inspectItem);
   const dlg=modal(doc.title,h('div.labwrap',null,top,h('div.labgrid',null,map.svg,side),nav));
   dlg.classList.add('labdialog');
   const beats=()=>[...new Set(scenes[at]?.marks.map(m=>m.beat))].sort((x,y)=>x-y);
-  const go=(i,b=0)=>{at=i;beat=b;inspect='';draw();};
+  const go=(i,b=0)=>{at=i;beat=b;inspect='';if(probing){map.frame(zoom);probing=false;}draw();};
+  const resume=()=>go(at,beat);
   function next(n){
-    if(inspect){inspect='';draw();return;}
+    if(inspect){resume();return;}
     const b=beats();
     if(n>0&&beat+1<b.length)go(at,beat+1);
     else if(n>0&&at+1<scenes.length)go(at+1);
@@ -103,13 +105,13 @@ export function play(doc,start='',jump){
     map.highlight(inspect?[{ref:inspect,state:'unknown'}]:marks);
     const picker=[['',L('all')],...scenes.map((x,i)=>[x.id,(i+1)+' · '+x.name])];
     put(top,choose('scene',picker,cur?.id||'',v=>go(scenes.findIndex(x=>x.id===v))),
-      action('focus',()=>{zoom=inspect?[inspect]:marks.map(m=>m.ref);map.frame(zoom);}),
-      action('reset',()=>{zoom=[];map.frame();}),action('all',()=>{map.frame();go(-1);}),
+      action('focus',()=>{if(inspect){probing=true;return map.frame([inspect]);}zoom=marks.map(m=>m.ref);map.frame(zoom);}),
+      action('reset',()=>{zoom=[];map.frame();}),action('all',()=>{zoom=[];map.frame();go(-1);}),
       cur&&choose('compare',[['',L('compare')],...picker.slice(1)],compare,v=>{compare=v;draw();}),
       other&&cur&&action('swap',()=>{compare=cur.id;go(scenes.indexOf(other),Math.min(beat,Math.max(0,new Set(other.marks.map(m=>m.beat)).size-1)));}));
     const list=(rows)=>rows.map(x=>h('button.link',{type:'button',onclick:()=>{inspect=x.id;draw();}},L(x.role)+' · '+title(x.id)));
     const p=all.get(inspect);
-    put(side,p?[action('return',()=>{inspect='';draw();}),h('h2',null,title(p.id)),L(p.role),h('p',null,p.detail),list(a.wires.filter(w=>w.from===inspect||w.to===inspect))]:
+    put(side,p?[action('return',resume),h('h2',null,title(p.id)),L(p.role),h('p',null,p.detail),list(a.wires.filter(w=>w.from===inspect||w.to===inspect))]:
       cur?[h('small.dim',null,(at+1)+' / '+scenes.length+' · '+L(cur.source)),h('h2',null,cur.name),cur.review&&h('p.warn',null,L('review')),
         cur.question&&h('h3',null,cur.question),
         other&&h('p.warn',null,L('difference')+' · '+(diff==='evidence'?L('evidence'):diff||'—')),
@@ -118,6 +120,10 @@ export function play(doc,start='',jump){
         beat+1>=times.length&&(cur.evidence||cur.conclusion)&&h('details',null,h('summary',null,L('reveal')),h('b',null,cur.conclusion),h('p',null,cur.evidence)),
         cur.step&&jump&&action('practice',()=>{dlg.close();jump(cur.step);})]:
       [h('h2',null,L('map')),h('p.dim',null,L(scenes.length?'mapHint':'mapEmpty')),list(a.items),list(a.wires)]);
+    if(cur&&!p&&beat>0&&side.scrollHeight>side.clientHeight){
+      const active=side.querySelector('.active');
+      if(active)side.scrollTop=Math.max(0,active.offsetTop+active.offsetHeight-side.clientHeight+8);
+    }else side.scrollTop=0;
     const key=document.activeElement?.dataset.lab;
     put(nav,action('first',()=>go(scenes.length?0:-1)),action('prev',()=>next(-1)),h('b',null,(at+1)+' / '+scenes.length),
       action('next',()=>next(1),{class:'main',disabled:at===scenes.length-1&&beat+1>=times.length&&!inspect}),
@@ -127,7 +133,7 @@ export function play(doc,start='',jump){
   dlg.addEventListener('keydown',e=>{
     if(e.target.matches('input,select,textarea')||e.isComposing)return;
     const k=e.key;if(!['ArrowRight','PageDown','ArrowLeft','PageUp','Home','End'].includes(k))return;
-    e.preventDefault();if(k==='Home')go(scenes.length?0:-1);else if(k==='End')go(-1);else next(['ArrowRight','PageDown'].includes(k)?1:-1);
+    e.preventDefault();if(k==='Home')go(scenes.length?0:-1);else if(k==='End'){zoom=[];go(-1);}else next(['ArrowRight','PageDown'].includes(k)?1:-1);
   });
   draw();return dlg;
 }

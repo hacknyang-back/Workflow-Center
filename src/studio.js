@@ -4,6 +4,10 @@ import { uid, blankDoc } from './model.js';
 import { structure, scene, item, wire, mark, roles, relations, states, sources, limits, indexOfStructure, reviewRefs, parseStructure, appendDraft } from './structure.js';
 import { play, diagram, L, action, choose } from './stage.js';
 
+function renumber(marks){
+  let i=0,prev=0;
+  for(const m of marks){if(prev!==m.beat)i++;prev=m.beat;m.beat=i;}
+}
 const row=(...kids)=>h('div.labrow',null,kids);
 const options=keys=>keys.map(k=>[k,L(k)]);
 const field=(k,el)=>h('label.labfield',null,h('span',null,L(k)),el);
@@ -61,15 +65,15 @@ export function studio(editor){
     });
     const pushMarks=parallel=>apply(a=>{
       const target=cur||scene(L('scene')+' 1');if(!cur){a.scenes.push(target);current=target.id;}
-      let n=target.marks.at(-1)?.beat||0;
+      renumber(target.marks);let n=target.marks.at(-1)?.beat||0;
       for(const id of selection)target.marks.push(mark(id,parallel?Math.max(1,n):++n));
       selection=[];
     });
     const arrange=()=>{
       const plan=structuredClone(a),fixed=plan.items.filter(p=>p.fixed);
-      let j=0;
+      let j=0;const width=Math.max(4,Math.ceil(Math.sqrt(plan.items.length)));
       for(const p of plan.items)if(!p.fixed){
-        let z;do{z=item('',j++);}while(fixed.some(f=>Math.abs(f.x-z.x)<200&&Math.abs(f.y-z.y)<110));
+        let z;do{z={x:(j%width)*295,y:Math.floor(j++/width)*180};}while(fixed.some(f=>Math.abs(f.x-z.x)<200&&Math.abs(f.y-z.y)<110));
         p.x=z.x;p.y=z.y;
       }
       if(plan.items.some(p=>p.y>20000))return toast(t('out.big'));
@@ -129,8 +133,8 @@ export function studio(editor){
           h('details',null,h('summary',null,L('teacher')),input(cur,'time',40),input(cur,'notes',2000,true)),
           cur.marks.map((m,j)=>h('div.beat',null,h('b',null,m.beat+' · '+title(m.ref)),row(
             choose('state',options(states),m.state,v=>edit(m,'state',v)),
-            action('remove',()=>apply(()=>cur.marks.splice(j,1))),
-            j>0&&check('parallel',m.beat===cur.marks[j-1].beat,v=>apply(()=>{for(const x of cur.marks.slice(j))x.beat+=v?-1:1;})),
+            action('remove',()=>apply(()=>{cur.marks.splice(j,1);renumber(cur.marks);})),
+            j>0&&check('parallel',m.beat===cur.marks[j-1].beat,v=>apply(()=>{renumber(cur.marks);for(const x of cur.marks.slice(j))x.beat+=v?-1:1;})),
             j>0&&action('up',()=>apply(()=>{const prev=cur.marks[j-1];[prev.ref,m.ref]=[m.ref,prev.ref];[prev.state,m.state]=[m.state,prev.state];})))))]]);
   }
   draw();dlg.addEventListener('close',()=>editor.flush());
