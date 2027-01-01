@@ -29,8 +29,10 @@ Section
   SetOutPath "$INSTDIR"
   ; 시험판 0.1.0 의 자취를 치운다
   Delete "$INSTDIR\HackNyang-WFC-Guide.exe"
+  StrCmp "$INSTDIR" "$LOCALAPPDATA\Programs\HackNyang\hnflow" 0 skipOldLinks
   Delete "$SMPROGRAMS\HackNyang WFC 가이드.lnk"
   Delete "$DESKTOP\HackNyang WFC 가이드.lnk"
+  skipOldLinks:
   ; 켜져 있으면 바꿀 수 없다. 옛 프로그램이 남은 채 새 판으로 적히지 않게 멈춘다
   again:
   ClearErrors
@@ -42,7 +44,11 @@ Section
   ready:
   File "..\dist\${NAME}.exe"
   File /oname=THIRD-PARTY.txt "..\THIRD-PARTY.txt"
+  File "..\LICENSE"
+  File "..\NOTICE"
   WriteUninstaller "$INSTDIR\uninstall.exe"
+  ; 별도 경로에 풀면 기존 프로그램의 연결과 바로 가기를 바꾸지 않는다.
+  StrCmp "$INSTDIR" "$LOCALAPPDATA\Programs\HackNyang\hnflow" 0 standalone
   CreateShortcut "$SMPROGRAMS\${TITLE}.lnk" "$INSTDIR\${NAME}.exe"
   CreateShortcut "$DESKTOP\${TITLE}.lnk" "$INSTDIR\${NAME}.exe"
   ; .hnflow 를 두 번 누르면 열린다
@@ -63,6 +69,7 @@ Section
   WriteRegDWORD HKCU "${KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${KEY}" "NoRepair" 1
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+  standalone:
 SectionEnd
 
 ; 만든 흐름(%LocalAppData%\HackNyang\hnflow)는 지우지 않는다. 다시 설치하면 그대로 나온다.
@@ -76,9 +83,12 @@ Section "Uninstall"
   SetErrorLevel 2
   Abort
   ready:
+  Delete "$INSTDIR\LICENSE"
+  Delete "$INSTDIR\NOTICE"
   Delete "$INSTDIR\THIRD-PARTY.txt"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
+  StrCmp "$INSTDIR" "$LOCALAPPDATA\Programs\HackNyang\hnflow" 0 noShell
   Delete "$SMPROGRAMS\${TITLE}.lnk"
   Delete "$DESKTOP\${TITLE}.lnk"
   DeleteRegKey HKCU "Software\Classes\HackNyang.hnflow"
@@ -90,4 +100,5 @@ Section "Uninstall"
   StrCmp $0 "HackNyang.hnrun" 0 +2
   DeleteRegKey HKCU "Software\Classes\.hnrun"
   DeleteRegKey HKCU "${KEY}"
+  noShell:
 SectionEnd
