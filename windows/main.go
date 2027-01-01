@@ -27,7 +27,10 @@ var (
 	ole32    = windows.NewLazySystemDLL("ole32.dll")
 )
 
-func u16(s string) *uint16 { p, _ := windows.UTF16PtrFromString(strings.ReplaceAll(s, "\x00", " ")); return p }
+func u16(s string) *uint16 {
+	p, _ := windows.UTF16PtrFromString(strings.ReplaceAll(s, "\x00", " "))
+	return p
+}
 
 func say(hwnd uintptr, text string) {
 	user32.NewProc("MessageBoxW").Call(hwnd, uintptr(unsafe.Pointer(u16(text))), uintptr(unsafe.Pointer(u16(title))), 0x40)
@@ -53,11 +56,15 @@ func readOpened(args []string) (*opened, error) {
 	}
 	defer f.Close()
 	const max = 60e6 // 화면에서 열고 내보내는 한도(app.js 의 OPEN)와 같다
-	b, err := io.ReadAll(io.LimitReader(f, max+1))
-	if err != nil || len(b) > max {
+	var b strings.Builder
+	if info, e := f.Stat(); e == nil && info.Size() > 0 && info.Size() <= max {
+		b.Grow(int(info.Size()))
+	}
+	_, err = io.Copy(&b, io.LimitReader(f, max+1))
+	if err != nil || b.Len() > max {
 		return nil, fmt.Errorf("파일을 읽을 수 없습니다. 60MB까지 열 수 있습니다.\n%s", args[0])
 	}
-	return &opened{filepath.Base(args[0]), strings.TrimPrefix(string(b), "\ufeff")}, nil
+	return &opened{filepath.Base(args[0]), strings.TrimPrefix(b.String(), "\ufeff")}, nil
 }
 
 type openFileName struct {
@@ -194,28 +201,29 @@ func main() {
 	// 저장 창은 따로 띄운다. 화면이 보낸 신호를 처리하는 도중에 창을 열면 WebView2 가 멈출 수 있다.
 	key := newKey()
 	var saving sync.WaitGroup // 적고 있는 저장. 창을 닫아도 다 적은 뒤에 끝낸다
-	must(w.Bind("_hnSave", func(k string, id int, name, text string) {
+	save := func(k string, id int, name, text string) {
 		if !sameKey(k, key) {
 			return
 		}
+		saving.Add(1)
 		go func() {
+			defer saving.Done()
 			res := map[string]string{}
 			if clean, ok := safeName(name); !ok {
 				res["error"] = "저장할 수 없는 파일 이름입니다."
 			} else if p, err := pick(hwnd, clean); err != nil {
 				res["error"] = err.Error()
 			} else if p != "" {
-				saving.Add(1)
 				if err := saveText(p, text); err != nil {
 					res["error"] = err.Error()
 				}
-				saving.Done()
 				res["path"] = p
 			}
 			b, _ := json.Marshal(res)
 			w.Dispatch(func() { w.Eval(fmt.Sprintf("self._hnDone(%d,%s)", id, b)) })
 		}()
-	}))
+	}
+	must(w.Bind("_hnSave", save))
 	must(w.Bind("_hnOpenLink", func(k, raw string) bool { return sameKey(k, key) && openLink(raw) }))
 	parts := split(op, 1<<19)
 	must(w.Bind("_hnPart", func(k string, i int) string {
@@ -228,7 +236,7 @@ func main() {
 	backups := filepath.Join(dir, "backup")
 	var reading *opened
 	var pieces []string
-	must(w.Bind("_hnBackup", func(k, text string) string {
+	backup := func(k, text string) string {
 		if !sameKey(k, key) {
 			return "허락되지 않은 부름입니다."
 		}
@@ -236,6 +244,25 @@ func main() {
 			log.Print("백업: ", err)
 			return err.Error()
 		}
+		return ""
+	}
+	must(w.Bind("_hnBackup", backup))
+	var incoming transfer
+	must(w.Bind("_hnPiece", func(k string, id, part, size int, text string) bool {
+		return sameKey(k, key) && incoming.put(id, part, size, text)
+	}))
+	must(w.Bind("_hnFinish", func(k string, id int, name string, auto bool) string {
+		if !sameKey(k, key) {
+			return "허락되지 않은 부름입니다."
+		}
+		text, ok := incoming.take(id)
+		if !ok {
+			return "전송을 끝내지 못했습니다."
+		}
+		if auto {
+			return backup(k, text)
+		}
+		save(k, id, name, text)
 		return ""
 	}))
 	must(w.Bind("_hnBackups", func(k string) []backupInfo {
