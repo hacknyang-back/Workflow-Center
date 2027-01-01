@@ -1,4 +1,6 @@
 // 안내서: 흐름 하나를 종이에 맞춰 나눈다. 설치 안내서(차례와 쪽 번호), 한 장 요약, 점검표.
+import { diagram } from './stage.js';
+import { indexOfStructure } from './structure.js';
 import { h, put, btn, iconBtn, icon, rich, dayInput } from './dom.js';
 import { walk, activeNodes, outs, tasksOf, flowsOf, isVideo, mimeOf, dueLabel, dueDate, shortDay, dayKey, kindName } from './model.js';
 import { getFile } from './files.js';
@@ -23,7 +25,7 @@ export class Guide {
     this.el = h('div.guide-box', { role: 'dialog', 'aria-modal': 'true', 'aria-label': t('guide') }, h('header.bar.guide-bar', null, h('strong.dt', null, t('guide')), this.tabs, h('label.gf', null, h('span', null, t('guide.name')), this.name), h('label.gf', null, h('span', null, t('guide.start')), this.day), h('div.sp'), this.say, btn(t('guide.print'), { class: 'main', onclick: () => this.print() }, 'print'), iconBtn('x', t('close'), { onclick: () => this.close() })), this.sheets);
     document.body.append(this.el); document.getElementById('app').inert = true; document.body.classList.add('guiding');
     this.onKey = (e) => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) { e.preventDefault(); this.close(); } else if (e.key === 'Backspace' && !e.target.closest?.('input,select')) e.preventDefault(); /* 지우기 글쇠로 앞 화면으로 돌아가는 브라우저가 있다 */ }; document.addEventListener('keydown', this.onKey);
-    this.fit = () => this.sheets.style.setProperty('--z', Math.min(1, (this.sheets.clientWidth - 24) / W).toFixed(3)); this.ro = new ResizeObserver(this.fit); this.ro.observe(this.sheets); this.ready = this.load(); this.tabs.append(...KINDS.map((k) => h('button', { type: 'button', 'data-guide': k, onclick: () => { this.kind = k; this.make(); } }, t('guide.' + k)))); this.make(); this.tabs.querySelector('[aria-pressed=true]').focus();
+    this.fit = () => this.sheets.style.setProperty('--z', Math.min(1, (this.sheets.clientWidth - 24) / W).toFixed(3)); this.ro = new ResizeObserver(this.fit); this.ro.observe(this.sheets); this.ready = this.load(); this.tabs.append(...(doc.structure?[...KINDS,'poster']:KINDS).map((k) => h('button', { type: 'button', 'data-guide': k, onclick: () => { this.kind = k; this.make(); } }, t('guide.' + k)))); this.make(); this.tabs.querySelector('[aria-pressed=true]').focus();
   }
   close() { if (this.gone) return; this.gone = true; this.ro.disconnect(); document.removeEventListener('keydown', this.onKey); this.el.remove(); document.getElementById('app').inert = false; document.body.classList.remove('guiding'); this.urls.forEach((u) => URL.revokeObjectURL(u)); this.back0?.focus?.(); this.onClose(); }
   // 글꼴과 그림을 먼저 읽어야 높이를 바르게 잴 수 있다
@@ -53,6 +55,12 @@ export class Guide {
   ref(id, key = 'guide.goto') { return h('a.pg', { href: '#' + id, 'data-to': id, 'data-key': key, onclick: (e) => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ block: 'start' }); } }, t(key, { n: '000' })); }
   target(at, doc, id) { const n = doc.nodes.find((x) => x.id === id), c = at.get(idOf(doc, n)); return c ? [h('b', null, (c.no ? c.no + '. ' : '') + (n.title || kindName(n.kind))), ' ', this.ref(idOf(doc, n))] : h('b', null, n.title || kindName(n.kind)); }
 
+  poster() {
+    const a=this.doc.structure, {title}=indexOfStructure(a), pic=diagram(a,()=>{}).svg;
+    pic.style.height='520px';
+    const sheet=this.sheet([h('h1',null,this.doc.title),pic,h('ol',null,a.wires.slice(0,12).map(w=>h('li',null,title(w.id).slice(0,60)))),a.wires.length>12&&t('guide.more',{n:a.wires.length-12})],1,1);
+    return [sheet];
+  }
   manual() {
     const { all, at } = this.chapters(), units = [], answers = [];
     for (const { doc, list, sub } of all) {
@@ -64,6 +72,10 @@ export class Guide {
         if (n.kind === 'branch' || o.length > 1) units.push(unit(h('ul.g-ways', null, o.map((e) => h('li', null, h('span.g-way', null, e.label || t('guide.next')), h('span', null, this.target(at, doc, e.to)))))));
         else if (o.length === 1 && o[0].to !== after?.id) units.push(unit(h('p.g-next', null, t('guide.next') + ': ', this.target(at, doc, o[0].to)))); else if (!o.length && !n.blocks.length && n.kind === 'step') units.push(unit(h('p.dim', null, t('pane.end')))); units.push(unit(null, { cls: 'gap' }));
       });
+    }
+    for(const s of this.doc.structure?.scenes||[])if(s.notes||s.time){
+      units.push(unit(h('h3',null,t('lab.teacher')+' · '+s.time+' · '+s.name),{keep:true}));
+      this.richUnits([s.notes,s.evidence,s.conclusion].filter(Boolean).join('\n'),units);
     }
     if (answers.length) { units.push(unit(h('div.g-part', { id: 'g-answers' }, h('h2', null, t('guide.answers'))), { keep: true, fresh: true })); for (const a of answers) units.push(unit(h('p.g-ans', null, h('b', null, a.q), ' ', a.a, a.why && h('span.dim', null, ' ' + a.why)))); }
     // 차례는 줄마다 높이가 같아 몇 쪽인지 먼저 셀 수 있다
@@ -78,6 +90,7 @@ export class Guide {
     for (const s of out) for (const a of s.querySelectorAll('.pg')) a.textContent = where.has(a.dataset.to) ? t(a.dataset.key, { n: where.get(a.dataset.to) }) : ''; return out;
   }
   blockUnits(b, units, answers, doc, n, c) {
+    if(b.type==='text'&&b.literal){for(let i=0;i<b.text.length;i+=400)units.push(unit(h('p',{style:{'white-space':'pre-wrap','overflow-wrap':'anywhere'}},b.text.slice(i,i+400))));return;}
     if (b.type === 'text') return this.richUnits(b.text, units);
     if (b.type === 'page') { const head = b.title || t('block.page'); if (!b.text.trimStart().replace(/^#+\s*/, '').startsWith(head)) units.push(unit(h('h4.g-page', null, head), { keep: true })); return this.richUnits(b.text, units, 'inpage'); }
     if (b.type === 'tasks') { for (const x of b.tasks) if (x.text.trim()) units.push(unit(h('div.g-task', null, h('span.box'), h('span', null, x.text), h('small', null, [x.who, this.due(x)].filter(Boolean).join(', '))))); return; }
@@ -124,6 +137,9 @@ export class Guide {
         const part = parts?.get(n);
         if (parts && !part) continue;
         const ts = tasksOf(n).filter((x) => x.text.trim());
+        if(n.handoff)for(const [k,v] of Object.entries(n.handoff))if(v)units.push(unit(h('p',null,h('b',null,t('lab.'+k)),' · '+v)));
+        const note=part?.observations?.[n.id];
+        if(note)for(const k of ['stop','next'])if(note[k])units.push(unit(h('p',null,h('b',null,t(k==='next'?'lab.followup':'lab.stop')),' · '+note[k])));
         const label = h('b', null, (no ? no + '. ' : '') + (n.title || t('node.untitled')));
         if (!ts.length && n.kind !== 'branch') {
           if (n.kind === 'step') units.push(unit(h('div.c-row.one', null, box(), label, h('span', null, n.sub), h('span'))));

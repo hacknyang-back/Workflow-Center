@@ -1,5 +1,6 @@
 // 화면의 문구: 만드는 화면에서만 쓰는 것. [한국어, 영어]
 export const WORDS_APP = {
+  'guide.poster':['한 장 구조도','One-page diagram'],
   // 위쪽 막대
   'home.go': ['처음 화면', 'Home'],
   'bar.view': ['화면', 'View'],

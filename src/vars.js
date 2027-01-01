@@ -15,6 +15,7 @@ function eachText(doc, fn) {
   for (const n of doc.nodes) {
     n.title = fn(n.title); n.sub = fn(n.sub);
     for (const b of n.blocks) {
+      if(b.literal)continue;
       for (const k of ['title', 'text', 'q', 'why']) if (typeof b[k] === 'string') b[k] = fn(b[k]);
       if (b.options) b.options = b.options.map(fn);
       if (b.tasks) for (const x of b.tasks) { x.text = fn(x.text); x.who = fn(x.who); }

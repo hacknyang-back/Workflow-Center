@@ -1,5 +1,7 @@
 // 만드는 사람이 쓰는 화면
 import './look.js';
+import { publication } from './publication.js';
+import { material } from './material.js';
 import { studio } from './studio.js';
 import { action, play } from './stage.js';
 import { h, btn, iconBtn, icon, modal, toast, menuBtn, confirmBox } from './dom.js';
@@ -82,7 +84,7 @@ const app = {
       btn(t('out'), { class: 'main', onclick: () => { this.view.flush?.(); this.exportBox(doc); } }, 'out'),
       menuBtn(t('more'), () => this.tools(doc, mode, at)));
   },
-  tools(doc, mode, at) { return [mode==='edit'&&['flow',t('lab.studio'),()=>studio(this.view)], doc.structure&&['show',t('lab.play'),()=>play(doc)], ['show', t('show.name'), () => this.present(doc, at())], ['book', t('guide'), () => this.guide(doc)], !isExample(doc.id) && ['history', t('past'), () => this.past(doc.id)], ['table', t('track.of'), () => this.track(doc.id)], ['find', t('find'), () => this.find(), 'Ctrl+K'], ['look', t('look.title'), () => this.settings()]]; },
+  tools(doc, mode, at) { return [mode==='edit'&&['image',t('lab.import'),()=>material(this.view)],mode==='edit'&&['flow',t('lab.studio'),()=>studio(this.view)], doc.structure&&['show',t('lab.play'),()=>play(doc)], ['show', t('show.name'), () => this.present(doc, at())], ['book', t('guide'), () => this.guide(doc)], !isExample(doc.id) && ['history', t('past'), () => this.past(doc.id)], ['table', t('track.of'), () => this.track(doc.id)], ['find', t('find'), () => this.find(), 'Ctrl+K'], ['look', t('look.title'), () => this.settings()]]; },
   settings() { settingsBox({ onLang: () => this.route() }); },
   find() { if (document.querySelector('.find-box')) return; findBox(async () => [...(await store.loadAll()).map(resolve), ...TEMPLATES], (id, node) => this.read(id, node)); },
   async present(doc, at = null) {
@@ -125,10 +127,13 @@ const app = {
   },
   async takeRun(raw) {
     const got = readRunFile(raw); if (!isId(got.run.id)) throw Error(t('run.bad')); const doc = await this.get(got.id); if (!doc) return { name: text(raw.run.name), title: got.title, ok: false, msg: t('take.noflow') };
+    if(!doc.structure&&raw.run.edition==='legacy') delete raw.run.edition;
     if ((doc.structure?.edition || raw.run.edition) && raw.run.edition !== doc.structure?.edition ||
         !doc.structure && raw.doc.edited && doc.edited && raw.doc.edited!==doc.edited && Object.keys(raw.run.answers||{}).length)
       return {name:'',title:got.title,ok:false,msg:t('lab.other')};
-    const subs = await this.subsOf(doc), run = normalizeRun({ ...raw.run, sent: got.sent }, doc, subs); run.sent = got.sent; if (typeof raw.run.id !== 'string') run.id = uid('r');
+    const subs = await this.subsOf(doc);
+    for(const [key,sub] of subs)if(raw.run.subs?.[key]&&raw.run.subs[key].edition!==sub.structure?.edition)return {name:'',title:got.title,ok:false,msg:t('lab.other')};
+    const run = normalizeRun({ ...raw.run, sent: got.sent }, doc, subs); run.sent = got.sent; if (typeof raw.run.id !== 'string') run.id = uid('r');
     const twin = run.name && (await store.loadRuns(doc)).some((r) => r.name === run.name && r.id !== run.id), how = await store.putRun(doc.id, run); return { name: run.name || t('track.noname'), title: resolve(doc).title, ok: how === 'new' || how === 'newer', msg: [t('take.' + how), run.lost && t('take.lost', { n: run.lost }), how === 'new' && twin && t('take.twin')].filter(Boolean).join(' ') };
   },
 
@@ -228,6 +233,7 @@ const app = {
     const withRun = h('input', { type: 'checkbox', id: 'with-run', onchange: () => { pick.hidden = !withRun.checked; } }), pick = h('select', { id: 'which-run', hidden: true, 'aria-label': t('out.whose') }, runs.map((r, i) => h('option', { value: String(i) }, r.name || t('run.noname', { n: i + 1 }))));
     const out = async (kind) => {
       try {
+        if(kind==='html'&&all.some(d=>d.structure))return student();
         const run = withRun.checked ? runs[+pick.value || 0] : null; let ok;
         if (kind === 'guide') { dlg.close(); return this.guide(doc, run ? 'list' : 'manual', run); }
         if (kind === 'png') ok = await saveFile(fileName(look.title, '.png'), await toPng(look));
@@ -236,7 +242,18 @@ const app = {
       } catch (e) { toast(saveError(e)); }
     };
     const way = (k, ic) => h('button', { type: 'button', 'data-out': k, onclick: () => out(k) }, icon(ic, 24), h('span', null, h('b', null, t('out.' + k)), h('small', null, t(`out.${k}.tip`))));
-    const dlg = modal(t('out'), [warns.length > 0 && h('div.warn', null, h('b', null, t('out.warn')), h('ul', null, warns.slice(0, 4).map((w) => h('li', null, w.msg)))),
+    const student=()=>publication(doc,async (kind,copy,files)=>{
+      if(kind==='sheet'){dlg.close();new Guide(copy);return true;}
+      const edit=kind==='studentEdit';
+      if(edit)copy.id=uid('d');
+      const data=edit?JSON.stringify(toPlain(copy,null,files)):toHtml(JSON.parse(document.getElementById('viewer-template').textContent),document.getElementById('fonts').textContent,copy,null,files);
+      if(new Blob([data]).size>OPEN)throw Error(t('out.big'));
+      const ok=await saveFile(fileName(copy.title+'-'+kind,edit?'.hnflow':'.html'),data,edit?'application/json':'text/html');
+      if(ok){dlg.close();if(!isExample(doc.id))await store.addOld(doc,'sent').catch(()=>{});}
+      return ok;
+    });
+    const dlg = modal(t('out'), [h('div.labrow',null,action('student',student,{class:'main'}),action('key',()=>{dlg.close();this.guide(doc,'manual');}),action('checklist',()=>{dlg.close();this.guide(doc,'list',withRun.checked?runs[+pick.value||0]:null);}),doc.structure&&action('poster',()=>{dlg.close();this.guide(doc,'poster');})),
+      h('small.dim',null,t('lab.original')),doc.structure&&h('small.dim',null,t('lab.vfour')),warns.length > 0 && h('div.warn', null, h('b', null, t('out.warn')), h('ul', null, warns.slice(0, 4).map((w) => h('li', null, w.msg)))),
       h('div.outs', null, way('html', 'page'), way('file', 'pen'), way('png', 'image'), way('guide', 'print')),
       sent.length > 0 && h('div.since-pick', null, h('label.ck', null, tell, h('span', null, t('out.since'), h('small', null, t('out.since.tip')), said)), base),
       subs.size > 0 && h('p.dim', null, t('out.subs', { n: subs.size })), usesNew(doc) && h('p.dim', null, t('out.new')),

@@ -33,7 +33,7 @@ export function studio(editor){
   let selection=[],current=doc.structure?.scenes[0]?.id,focus=false;
   const select=(id,e)=>{selection=e?.shiftKey||e?.ctrlKey?selection.includes(id)?selection.filter(x=>x!==id):[...selection,id]:[id];draw();};
   function apply(change){
-    editor.change(()=>{const a=doc.structure ||= structure();change(a);});
+    editor.change(()=>{const a=doc.structure ||= structure();change(a);},{structureOnly:true});
     draw();
   }
   const move=(p,dx,dy)=>apply(a=>{
@@ -50,8 +50,8 @@ export function studio(editor){
     const edit=(x,k,v)=>apply(()=>{x[k]=v;if(all.has(x.id))reviewRefs(a,[x.id]);});
     const input=(x,k,max=80,area=false)=>{
       const el=h(area?'textarea':'input',{maxlength:max,value:x[k],rows:3,'aria-label':L(k)});
-      el.oninput=()=>editor.change(()=>{x[k]=el.value;if(all.has(x.id))reviewRefs(a,[x.id]);},{key:'map'+x.id+k,typing:true});
-      el.onblur=()=>{if(!dlg.open)return;renderMap();};
+      el.oninput=()=>editor.change(()=>{x[k]=el.value;if(all.has(x.id))reviewRefs(a,[x.id]);},{key:'map'+x.id+k,typing:true,structureOnly:true});
+      el.onblur=()=>{if(!dlg.open)return;requestAnimationFrame(()=>{if(dlg.open&&canvas.firstChild===prior)renderMap();});const prior=canvas.firstChild;};
       return field(k,el);
     };
     const pick=(x,k,values)=>field(k,choose(k,values,x[k],v=>edit(x,k,v)));

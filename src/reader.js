@@ -68,6 +68,7 @@ export class Reader {
   notes() {
     const m = new Map(), put1 = (id, cls, text) => { const k = this.shown(id); if (!m.has(k)) m.set(k, { cls, text }); };
     for (const id of Object.keys(this.part.stuck || {})) put1(id, 'is-stuck', t('stuck.tag'));
+    for(const [id,o] of Object.entries(this.part.observations||{}))if(['unknown','help'].includes(o.status))put1(id,'is-stuck',t('lab.' + o.status));
     for (const n of this.doc.nodes) if (needsRetry(n, this.part)) put1(n.id, 'is-stuck', t('quiz.review'));
     if (this.changes) for (const c of this.changes.list) if (c.doc === this.doc.id && c.node && this.by.has(c.node)) put1(c.node, c.kind === 'new' ? 'is-new' : 'is-changed', t(c.kind === 'new' ? 'diff.new' : 'diff.changed'));
     return m;
@@ -142,7 +143,7 @@ export class Reader {
   resume() {
     if (this.path.length) return null;
     const steps = walk(this.top, this.run, this.kids);
-    const blocked = steps.find(({ node, part }) => part.stuck?.[node.id]);
+    const blocked = steps.find(({ node, part }) => part.stuck?.[node.id]||['unknown','help'].includes(part.observations?.[node.id]?.status));
     if (blocked) return { ...blocked, label: 'read.blocked' };
     const retry = steps.find(({ node, part }) => needsRetry(node, part));
     if (retry) return { ...retry, label: 'read.retry' };
@@ -184,7 +185,7 @@ export class Reader {
       this.doc.nodes.length > 1 && play);
     if (had) (this.bar.querySelector(`[data-k="${had}"]:not(:disabled)`) || this.bar.querySelector('.ways button, .main'))?.focus({ preventScroll: true });
   }
-  pickRun(r) { this.run = r; this.runs = [r, ...this.runs.filter((x) => x !== r)]; if (this.path.length) { this.path = []; this.use(this.top); } this.keeper?.change(r, () => {}, this.runs); this.leave(); this.board.kept = null; this.drawBoard(); this.marks(); }
+  pickRun(r) { if(this.top.structure)r.edition=this.top.structure.edition;this.run = r; this.runs = [r, ...this.runs.filter((x) => x !== r)]; if (this.path.length) { this.path = []; this.use(this.top); } this.keeper?.change(r, () => {}, this.runs); this.leave(); this.board.kept = null; this.drawBoard(); this.marks(); }
   addRun() { const r = blankRun(); r.start = dayKey(new Date()); this.pickRun(r); this.toc.querySelector('#run-name').focus(); }
   async reset() { if (!(await confirmBox(t('reset.title'), t('reset.text'), t('reset.yes'), true))) return; const gone = this.run, rest = this.multi ? this.runs.filter((x) => x !== gone) : []; /* 받은 파일에는 기록을 고르는 곳이 없다. 남은 것이 있으면 지운 줄 모르게 다시 나온다 */ this.runs = rest; this.keeper?.drop(gone, rest); this.pickRun(rest[0] || blankRun()); }
 }

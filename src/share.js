@@ -14,10 +14,13 @@ export async function gatherSubs(doc, get) {
 }
 // 진행 기록은 run 을 넘겼을 때만 들어간다. more: { subs: Map, changes }
 export function toPlain(doc, run = null, files = null, { subs = null, changes = null } = {}) {
-  const out = normalize(structuredClone(doc)), kids = new Map([...(subs || [])].map(([id, d]) => [id, normalize(structuredClone(d))]));
+  const out = normalize(doc), kids = new Map([...(subs || [])].map(([id, d]) => [id, normalize(d)]));
   if (run) { const { id, edited, ...r } = normalizeRun(run, out, kids); out.run = r; }
   if (some(files)) out.files = files;
-  if (kids.size) out.subs = Object.fromEntries(kids);
+  if (kids.size) {
+    out.subs=Object.fromEntries(kids);
+    if(!out.structure&&[...kids.values()].some(d=>d.structure)){out.v=4;out.structure={edition:'legacy',items:[],wires:[],scenes:[]};}
+  }
   if (changes?.list.length) out.changes = changes; // 0.2.0 은 모르는 칸을 버리므로 v 를 올리지 않아도 된다
   return out;
 }
@@ -36,7 +39,7 @@ export function readChanges(raw) {
 }
 // 받은 것을 푼다. 하위 흐름도 하나하나 normalize 를 거친다.
 export function unpack(data) {
-  const doc = normalize(data), subs = new Map(); if (data.subs && typeof data.subs === 'object') for (const id of Object.keys(data.subs).slice(0, MAX.subs)) { if (!isId(id) || id === doc.id) continue; try { const d = normalize(data.subs[id]); d.id = id; subs.set(id, d); } catch { /* 읽지 못하는 하위 흐름은 뺀다 */ } }
+  const doc = normalize(data), subs = new Map(); if (data.subs && typeof data.subs === 'object') for (const id of Object.keys(data.subs).slice(0, MAX.subs)) { if (!isId(id) || id === doc.id) continue; try { const d = normalize(data.subs[id]); d.id = id; subs.set(id, d); } catch(e) { if(data.v===4)throw e; /* 읽지 못하는 하위 흐름은 뺀다 */ } }
   return { doc, subs, run: data.run && typeof data.run === 'object' ? normalizeRun(data.run, doc, subs) : null, files: fromBase64(data.files, [doc, ...subs.values()]), changes: readChanges(data.changes) };
 }
 export function readJson(source, name = '') {

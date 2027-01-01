@@ -55,13 +55,15 @@ export const mimeOf = (name) => (own(FILE_TYPES, extOf(name)) ? FILE_TYPES[extOf
 function block(raw, idOf) {
   const b = obj(raw), type = own(BLOCKS, b.type) ? b.type : null, id = () => idOf(b.id, 'b');
   switch (type) {
-    case 'text': return { id: id(), type, text: str(b.text, LEN.text, true) };
+    case 'text': return { id: id(), type, ...(['command','description'].includes(b.literal)?{literal:b.literal}:{}), text: str(b.text, LEN.text, true) };
     case 'page': return { id: id(), type, title: str(b.title, LEN.title), text: str(b.text, LEN.page, true) };
     case 'link': return { id: id(), type, title: str(b.title, LEN.title), url: webUrl(b.url) };
     case 'flow': return isId(b.flow) ? { id: id(), type, title: str(b.title, LEN.title), flow: b.flow } : null;
     case 'tasks': return { id: id(), type, tasks: arr(b.tasks, MAX.tasks).map(obj).map((x) => ({ id: idOf(x.id, 't'), text: str(x.text, LEN.task), who: str(x.who, LEN.who), due: int(x.due, -365, 365, null) })) };
     case 'file': { const name = str(b.name, LEN.file).replace(/[\\/:*?"<>|]/g, ' ').trim(); return mimeOf(name) && typeof b.file === 'string' && ID.test(b.file) ? { id: id(), type, name, size: int(b.size, 0, MAX.file, 0), file: b.file } : null; }
-    case 'quiz': { const options = arr(b.options, MAX.options).map((o) => str(o, LEN.opt)); return options.length < 2 ? null : { id: id(), type, q: str(b.q, LEN.q), options, ...(b.deferred === true ? { deferred: true } : { answer: int(b.answer, 0, options.length - 1, 0), why: str(b.why, LEN.why, true) }) }; }
+    case 'quiz': { const options = arr(b.options, MAX.options).map((o) => str(o, LEN.opt)); const keys=arr(b.keys,MAX.options);
+      if (b.keys && (keys.length!==options.length || !keys.every(isId) || new Set(keys).size!==keys.length))throw Error(t('bad.format'));
+      return options.length < 2 ? null : { id: id(), type, ...(keys.length?{keys}:{}), q: str(b.q, LEN.q), options, ...(b.deferred === true ? { deferred: true } : { answer: int(b.answer, 0, options.length - 1, 0), why: str(b.why, LEN.why, true) }) }; }
     default: return null;
   }
 }
@@ -88,11 +90,20 @@ export function normalize(raw) {
   const names = new Set(), vars = arr(r.vars, MAX.vars).map(obj).map((v) => ({ name: str(v.name, LEN.varName).replace(/[{}]/g, '').replace(/\s+/g, ' ').trim(), value: str(v.value, LEN.varValue) })).filter((v) => v.name && !names.has(v.name) && names.add(v.name));
   if (vars.length) doc.vars = vars;
   if (r.structure) doc.structure = readStructure(r.structure,doc,{str,num});
-  if (!doc.structure && doc.nodes.some(n=>n.handoff||n.private||n.blocks.some(b=>b.deferred))) throw Error(t('bad.format'));
+  if (!doc.structure && doc.nodes.some(n=>n.handoff||n.private||n.blocks.some(b=>b.deferred||b.literal))) throw Error(t('bad.format'));
   return stamp(doc);
 }
 export const usesNew = (doc) => !!doc.vars?.length || doc.nodes.length > OLD.nodes || doc.edges.length > OLD.edges || doc.areas.length > OLD.areas || doc.areas.some((a) => a.folded) || doc.nodes.some((n) => n.blocks.some((b) => b.type === 'flow'));
-export function stamp(doc) { doc.v = doc.structure ? 4 : usesNew(doc) ? 3 : 2; return doc; }
+export function identifyChoices(b) { b.keys ||= b.options.map((_,i)=>'c'+i); return b.keys; }
+export function moveChoice(b,i,j) {
+  if(!b.options[i]||j<0||j>=b.options.length)return;
+  const keys=identifyChoices(b),answer=keys[b.answer];
+  keys.splice(j,0,keys.splice(i,1)[0]);b.options.splice(j,0,b.options.splice(i,1)[0]);
+  if(!b.deferred)b.answer=keys.indexOf(answer);
+}
+export function stamp(doc) {
+  if(doc.structure)for(const n of doc.nodes)for(const b of n.blocks)if(b.type==='quiz')identifyChoices(b);
+  doc.v = doc.structure ? 4 : usesNew(doc) ? 3 : 2; return doc; }
 
 export const blankDoc = (title = t('doc.new')) => ({ format: FORMAT, v: 2, id: uid('d'), title, summary: '', folder: '', edited: new Date().toISOString(), nodes: [], edges: [], areas: [] });
 export const blankNode = (kind = 'step', x = 0, y = 0, title = '') => ({ id: uid('n'), kind, title: title || (kind === 'start' || kind === 'end' ? kindName(kind) : ''), sub: '', icon: 'doc', color: kind === 'branch' ? 'orange' : 'teal', x, y, blocks: [] });
@@ -193,7 +204,11 @@ function normalizePart(raw, doc, run) {
     }
     for (const x of tasksOf(n)) { known.add(x.id); if (own(done, x.id) && isoTime(done[x.id])) run.done[x.id] = isoTime(done[x.id]); }
     for (const b of n.blocks) if (b.type === 'quiz' && own(answers, b.id) && Number.isInteger(answers[b.id]) && b.options[answers[b.id]] !== undefined) {
-      run.answers[b.id] = answers[b.id];
+      const savedKey=obj(r.choices)[b.id];
+      const choice=b.keys&&savedKey!==undefined?b.keys.indexOf(savedKey):answers[b.id];
+      if(choice<0){lost++;continue;}
+      run.answers[b.id] = choice;
+      if(b.keys)(run.choices ||= {})[b.id]=b.keys[choice];
       if (budget && Array.isArray(r.attempts?.[b.id])) {
         (run.attempts ||= {})[b.id]=r.attempts[b.id].slice(-20).filter(k=>Number.isInteger(k)&&k>=0&&k<b.options.length);
         budget--;
@@ -241,7 +256,11 @@ export const needsRetry = (node, part) => node.blocks.some((b) =>
 
 export function progress(doc, run, today = dayKey(new Date()), subs = null) {
   const steps = walk(doc, run, subs), list = [], stuck = [];
-  for (const s of steps) { for (const x of tasksOf(s.node)) if (x.text.trim()) { const d = dueDate(run.start, x.due); list.push({ ...s, task: x, done: s.part.done[x.id] || '', day: d ? dayKey(d) : '' }); } if (s.part.stuck?.[s.node.id]) stuck.push({ ...s, ...s.part.stuck[s.node.id] }); }
+  for (const s of steps) { for (const x of tasksOf(s.node)) if (x.text.trim()) { const d = dueDate(run.start, x.due); list.push({ ...s, task: x, done: s.part.done[x.id] || '', day: d ? dayKey(d) : '' }); } if (s.part.stuck?.[s.node.id]) stuck.push({ ...s, ...s.part.stuck[s.node.id] });
+    else {
+      const o=s.part.observations?.[s.node.id];
+      if(['help','unknown'].includes(o?.status))stuck.push({...s,why:t('lab.' + o.status)+(o.reason?' · '+o.reason:''),at:s.part.seen[s.node.id]||''});
+    } }
   const done = list.filter((x) => x.done), open = list.filter((x) => !x.done), due = open.filter((x) => x.day && x.day <= today), sure = due.filter((x) => !unsure(x.doc, x.part.picks).has(x.node.id)), late = sure.filter((x) => x.day < today), now = sure.filter((x) => x.day === today);
   // 체크 수와 별도로, 도움이 필요한 칸을 먼저 연다. 갈래를 바꾸면 이전 경로는 제외된다.
   const retry = steps.filter(({ node, part }) => needsRetry(node, part));

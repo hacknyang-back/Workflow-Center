@@ -8,7 +8,7 @@ export function exercise(reader,n){
   const scene=reader.doc.structure?.scenes.find(x=>x.step===n.id);
   if(!reader.doc.structure)return null;
   const saved=reader.part.observations?.[n.id]||{};
-  const set=(key,v)=>reader.change(r=>{const note=(r.observations ||= {})[n.id] ||= {};note[key]=v;},{quiet:true});
+  const set=(key,v)=>reader.change(r=>{const note=(r.observations ||= {})[n.id] ||= {};note[key]=v;},{quiet:key!=='status'});
   const input=k=>h('label.labfield',null,L(k==='next'?'followup':k),h('textarea',{rows:2,maxlength:k==='reason'?400:300,value:saved[k]||'',oninput:e=>set(k,e.target.value)}));
   return h('section.beat',null,scene&&action('play',()=>{reader.stop();play(reader.doc,scene.id);}),
     n.handoff&&duties.map(k=>n.handoff[k]&&h('div',null,h('b',null,L(k)),' · '+n.handoff[k])),

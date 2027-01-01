@@ -16,12 +16,12 @@ const box=items=>{
 
 // Geometry stays mounted as the instructor moves between beats.
 export function diagram(a,select,move){
-  const {parts,title}=indexOfStructure(a), nodes=new Map(), lanes=new Map();
+  const {parts,title,all}=indexOfStructure(a), nodes=new Map(), lanes=new Map();
   const svg=s('svg',{class:'architecture',role:'group','aria-label':L('map')});
   const visible=p=>parts.get(p?.zone)?.folded?parts.get(p.zone):p;
   const shown=a.items.filter(p=>visible(p)===p);
   const frame=(ids=[])=>{
-    const points=ids.flatMap(id=>{const w=a.wires.find(w=>w.id===id);return w?[parts.get(w.from),parts.get(w.to)]:[parts.get(id)];}).filter(Boolean).map(visible);
+    const points=ids.flatMap(id=>{const w=all.get(id);return w?.from?[parts.get(w.from),parts.get(w.to)]:[parts.get(id)];}).filter(Boolean).map(visible);
     svg.setAttribute('viewBox',box(points.length?points:shown).join(' '));
   };
   frame();
@@ -117,11 +117,11 @@ export function play(doc,start='',jump){
           cur.marks.filter(m=>m.beat===b).map(m=>h('button.link',{onclick:()=>{inspect=m.ref;draw();}},L(m.state)+' · '+title(m.ref))))),
         beat+1>=times.length&&(cur.evidence||cur.conclusion)&&h('details',null,h('summary',null,L('reveal')),h('b',null,cur.conclusion),h('p',null,cur.evidence)),
         cur.step&&jump&&action('practice',()=>{dlg.close();jump(cur.step);})]:
-      [h('h2',null,L('map')),h('p.dim',null,L('mapHint')),list(a.items),list(a.wires)]);
+      [h('h2',null,L('map')),h('p.dim',null,L(scenes.length?'mapHint':'mapEmpty')),list(a.items),list(a.wires)]);
     const key=document.activeElement?.dataset.lab;
     put(nav,action('first',()=>go(scenes.length?0:-1)),action('prev',()=>next(-1)),h('b',null,(at+1)+' / '+scenes.length),
       action('next',()=>next(1),{class:'main',disabled:at===scenes.length-1&&beat+1>=times.length&&!inspect}),
-      action('list',()=>{const box=modal(L('order'),scenes.map((x,i)=>btn((i+1)+' · '+x.name,{onclick:()=>{box.close();go(i);}})));}));
+      action('list',()=>{const box=modal(L('orderHelp'),scenes.map((x,i)=>h('div.beat',null,btn((i+1)+' · '+x.name,{onclick:()=>{box.close();go(i);}}),x.marks.map((m,j)=>h('button.link',{onclick:()=>{box.close();go(i,[...new Set(x.marks.map(y=>y.beat))].indexOf(m.beat));}},m.beat+(x.marks[j-1]?.beat===m.beat?' '+L('parallel'):'')+' · '+title(m.ref)+' · '+L(m.state))))));}));
     if(key)nav.querySelector('[data-lab="'+key+'"]')?.focus();
   }
   dlg.addEventListener('keydown',e=>{

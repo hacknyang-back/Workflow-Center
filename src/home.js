@@ -1,4 +1,5 @@
 // 첫 화면: 내 흐름 목록과 예제
+import { addCards } from './examples/cards.js';
 import { lessonNames,lesson } from './examples/lessons.js';
 import { newMap } from './studio.js';
 import { h, put, btn, iconBtn, modal, confirmBox, toast } from './dom.js';
@@ -23,8 +24,8 @@ export class Home {
     this.io = new IntersectionObserver((l) => { for (const e of l) if (e.isIntersecting && !this.seen.has(e.target)) { this.seen.add(e.target); this.paint(e.target); } }, { rootMargin: '240px' });
     this.list = h('div.shelf'); this.tabs = h('div.tabs', { role: 'group', 'aria-label': t('ed.folder') });
     this.el = h('div.home', null,
-      h('div.home-top', null, h('div', null, h('h1', null, t('brand.label')), h('p', null, t('home.lead'))), h('div.news', null, btn(t('doc.new'), { class: 'main big', onclick: () => app.create() }, 'plus'), btn(t('home.typed'), { onclick: () => this.typed() }, 'text'), btn(t('lab.studio'),{onclick:()=>newMap(app)},'flow'), btn(t('home.open'), { onclick: () => app.chooseFile() }, 'open'))),
-      h('div.labstart',null,h('b',null,t('lab.lessons')),lessonNames.map((name,i)=>btn(name,{class:'small','data-lesson':i,onclick:()=>app.adopt(lesson(i))},'book'))),
+      h('div.home-top', null, h('div', null, h('h1', null, t('brand.label')), h('p', null, t('home.lead'))), h('div.news', null, btn(t('doc.new'), { class: 'main big', onclick: () => app.create() }, 'plus'), btn(t('home.typed'), { onclick: () => this.typed() }, 'text'), btn(t('home.open'), { onclick: () => app.chooseFile() }, 'open'), btn(t('lab.studio'),{onclick:()=>newMap(app)},'flow'))),
+      h('div.labstart',null,h('b',null,t('lab.lessons')),lessonNames.map((_,i)=>btn(t('lab.lesson'+i),{class:'small','data-lesson':i,onclick:async e=>{const b=e.currentTarget;b.disabled=true;try{const d=lesson(i);await app.adopt(i===1?await addCards(d):d);}catch{app.full();}finally{b.disabled=false;}}},'book'))),
       h('div.home-tools', null, btn(t('track'), { onclick: () => app.track() }, 'table'), btn(t('find'), { onclick: () => app.find() }, 'find'), btn(t('bak'), { onclick: () => app.backup() }, 'history'), btn(t('look.title'), { onclick: () => app.settings() }, 'look')),
       !lasting() && h('div.warn', null, t(isBroken() ? 'home.broken' : 'home.fleeting'), isBroken() && h('p', null, btn(t('home.rebuild'), { class: 'small', onclick: () => app.rebuild() }))), this.tip = h('div'),
       h('section', null, h('div.sec', null, h('h2', null, t('home.mine')), this.tabs, this.docs.length > 5 && h('input.search', { type: 'search', placeholder: t('home.search'), 'aria-label': t('home.search'), oninput: (e) => { this.q = e.target.value.trim().toLowerCase(); this.max = PAGE; this.draw(); } })), this.list),

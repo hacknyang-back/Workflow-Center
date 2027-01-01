@@ -8,6 +8,7 @@
 .labside button.link{display:block;white-space:normal;overflow-wrap:anywhere;text-align:left}
 .labside summary,.labfield span{font-weight:650;color:var(--teal-t);cursor:pointer}
 .labfield{gap:4px}.labfield span{font-size:.92em}.labfield textarea{resize:vertical;min-height:3.7em}
+.labfield input:not([type]),.labfield input[type=number]{border:1px solid var(--edge);padding:8px 10px;border-radius:7px;color:inherit;background:var(--card)}
 .labfield input,.labfield textarea,.labfield select,.labside select{min-width:0;max-width:100%;width:100%}
 .beat{background:var(--faint);padding:10px 12px;border-left:4px solid var(--hair);border-radius:6px}
 .beat.active{background:var(--teal-l);border-color:var(--teal)}

@@ -31,7 +31,7 @@ export function readStructure(raw,doc,{str,num}) {
   });
   const refs = new Set(ids), steps=new Set(doc.nodes.map(n=>n.id));
   a.scenes=list(raw.scenes,limits.scenes).map(s=>{
-    const marks=list(s?.marks,limits.marks).map(m=>mark(id(m?.ref),Number.isInteger(m.beat)&&m.beat>0&&m.beat<=limits.marks?m.beat:invalid(),one(m.state,states)));
+    if(!s)invalid();const marks=list(s?.marks,limits.marks).map(m=>mark(id(m?.ref),Number.isInteger(m.beat)&&m.beat>0&&m.beat<=limits.marks?m.beat:invalid(),one(m.state,states)));
     const step=s.step?id(s.step):'';
     return {id:unique(s.id), name:str(s.name,80),question:str(s.question,300),conclusion:str(s.conclusion,400),
       evidence:str(s.evidence,2000,true),source:one(s.source,sources),notes:str(s.notes,2000,true),time:str(s.time,40),
