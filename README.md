@@ -1,3 +1,46 @@
+# HackNyang WFC · Flow · 플로우
+
+**한 흐름도에서 구조 발표와 학생 실습, 회신 채점을 준비합니다.**
+
+[다운로드 v0.8.0](https://github.com/hacknyang-back/Workflow-Center/releases/tag/v0.8.0)　·　Windows · Web　·　[English](README.en.md)
+
+**빠른 시작**　Windows 설치판 또는 단일 실행 파일을 선택하거나 독립 HTML을 내려받아 브라우저로 엽니다.
+
+주문 조회 견본에서 502 응답을 따라가세요. 학생용 파일에 정답과 강사 메모가 없는지 확인한 뒤 배포합니다.
+
+<p align="center"><img src="docs/images/structure-08.png" width="620" alt="HackNyang WFC · Flow · 플로우 — 한 흐름도에서 구조 발표와 학생 실습, 회신 채점을 준비합니다."></p>
+
+<details>
+<summary><strong>설치 파일과 SHA-256</strong></summary>
+
+#### [v0.8.0](https://github.com/hacknyang-back/Workflow-Center/releases/tag/v0.8.0) · 2027-01-01 UTC
+
+- [HackNyang-WFC-Setup.exe](https://github.com/hacknyang-back/Workflow-Center/releases/download/v0.8.0/HackNyang-WFC-Setup.exe)  
+  SHA-256 `ab60b6ef9c517d244dcb646c837c832dbe2a7c0c9d0dceafc26e2bcd6c3dc4a3`
+- [HackNyang-WFC.exe](https://github.com/hacknyang-back/Workflow-Center/releases/download/v0.8.0/HackNyang-WFC.exe)  
+  SHA-256 `d874c495a41bcccdb56aa8eed8ef78c8dfc17e49a2cf139f78cf6835b6ae7ef2`
+- [HackNyang-WFC.html](https://github.com/hacknyang-back/Workflow-Center/releases/download/v0.8.0/HackNyang-WFC.html)  
+  SHA-256 `14676c6770f5bf099bcbc3988b014b2ad523a5c67e6d8be9197743165f7a384c`
+
+[SHA256SUMS](https://github.com/hacknyang-back/Workflow-Center/releases/download/v0.8.0/SHA256SUMS)
+
+실행 전 받은 파일의 SHA-256을 위 값과 대조하세요.
+
+</details>
+
+<details>
+<summary><strong>검증 결과와 한계 · 개발 기록</strong></summary>
+
+세 브라우저에서 회신 9조합을 확인했습니다. 구조 요소 200개의 전체 보기와 첫 강조는 107.5ms로 100ms 목표를 넘었습니다.
+
+[설치·사용](https://github.com/hacknyang-back/Workflow-Center/blob/611f765a02d255df2aaecf212f21d0d375cc4041/README.md) · [검증](https://github.com/hacknyang-back/Workflow-Center/blob/611f765a02d255df2aaecf212f21d0d375cc4041/docs/VERIFICATION.md) · [개발 기록](https://github.com/hacknyang-back/Workflow-Center/blob/611f765a02d255df2aaecf212f21d0d375cc4041/CHANGELOG.md) · [계획·남은 검증](https://github.com/hacknyang-back/Workflow-Center/blob/611f765a02d255df2aaecf212f21d0d375cc4041/docs/ROADMAP.md)
+
+</details>
+
+---
+
+> **상세 사용법과 개발 기록**
+
 # HackNyang Workflow Center (WFC)
 
 플로우는 한 원본에서 **구조를 설명하고, 직접 실습하고, 다음 사람에게 일을 넘기는** 오프라인 도구입니다. 짧은 업무는 글로 순서를 적는 것만으로 시작할 수 있습니다.
